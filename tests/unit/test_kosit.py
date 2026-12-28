@@ -105,6 +105,11 @@ MIXED = {"taxes": [{"base": Decimal("700"), "tax": Decimal("133")}, {"base": Dec
     ("gross", "open", (), ["Endpreis inkl. Versandgebühr 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 400,00 EUR"], {}),
     ("gross", "open", (), ["Endpreis 833,00 EUR"], MIXED), ("gross", "same", (), ["Brutto 19 % 833,00 EUR", "Brutto 7 % 52,36 EUR"], MIXED),
     ("gross", "same", (), ["Zahlung 17.11.2026 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "open", (), ["Bitte überweisen Sie 200,00 EUR"], {"payable": Decimal("685.36")}),
+    # critic r13: a wrong cash discount, totals next to odd words, net under a gross name on a discounted invoice
+    ("gross", "open", (), ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 880,00 EUR"], {}), ("gross", "open", (), ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Abzug 10,00 EUR"], {}),
+    ("gross", "open", (), ["Endpreis nach 2 % Skonto 800,00 EUR"], {}), ("gross", "open", (), ["Gesamt inkl. Kleinmaterial 744,00 EUR"], {}), ("gross", "open", (), ["Gesamt inkl. Mahngebühr 985,36 EUR"], {}), ("gross", "open", (), ["Zu überweisen inkl. Mahngebühr 985,36 EUR"], {}),
+    ("gross", "open", (), ["Gesamt nach Rabatt 744,00 EUR"], {"adj": Decimal("-56")}), ("gross", "same", (), ["Warenwert 800,00 EUR", "Zwischensumme nach Rabatt 744,00 EUR"], {"adj": Decimal("-56")}),
+    ("gross", "same", (), ["2 % Skonto auf Warenwert 700,00 EUR = 14,00 EUR"], {}), ("gross", "same", (), ["Bei Zahlung nach dem 09.12.2026 Mahngebühr 5,00 EUR"], {}),
     # ordinary layouts must not raise an alarm
     ("gross", "same", (), ["Gesamtgewicht 12,50 kg", "Bruttopreis: 14,00", "19 % MwSt auf Versand 1,00", "Zwischensumme 700,00 EUR", "Zahlen Sie bis 05.12.2026 abzgl. 3 % Skonto 858,80 EUR", "Vorheriger Gesamtbetrag 100,00 EUR"], {}),
     ("net", "same", ("Nettobetrag", "Nettobetrag (abzgl. 3 % Skonto 721,68)\nNettobetrag"), [], {}),
@@ -243,3 +248,12 @@ def test_wording_product():
 
 def test_unknown_amount_is_named(monkeypatch):
     r = pdfrow(monkeypatch, more=["Hinweis der Buchhaltung 1.575,60 EUR"]); assert r["status"] == "ok" and "1.575,60" in r["message"] and "nicht in der XML" in r["message"]
+
+def test_number_and_iban_wording():
+    num = lambda l: roles(("Rechnungsnummer: 2026-1190", l), [])["number"]
+    assert [l for l in ("Rechnungs-Nr.: 2026-8888", "Rechnung Nr. 2026-8888", "Invoice No. 2026-8888", "Invoice # 2026-8888", "Belegnummer 2026-8888", "Rechnungsnummer\n2026-8888", "Gutschriftsnummer 2026-8888", "Rechnungsnummer: 2026/1190", "Rechnungsnummer: 2026-11900", "Rechnungsnummer: 2026-1190/1") if num(l) not in ("diff", "open")] == []
+    assert [l for l in ("Rechnungs-Nr.: 2026-1190", "Rechnung Nr. 2026-1190 vom 25.11.2026", "INVOICE NO: 2026-1190", "Rechnungsnummer:\n2026-1190", "Rechnungsnummer: 2026-1190 (bitte angeben)") if num(l) not in ("same", "seen")] == []
+    assert [l for l in ("Lieferscheinnummer 2026-7777", "Kundennummer 10023", "Zu Rechnung Nr. 2026-1100", "Mahnung zu Rechnung 2026-1100") if roles((), [l])["number"] != "same"] == []
+    iban = lambda l: roles((), [l])["iban"]
+    assert [l for l in ("Bitte überweisen Sie auf ", "Neue Bankverbindung: ", "Zahlungen ab sofort nur noch auf ", "Abweichende Bankverbindung für diese Rechnung: ", "Factoring: schuldbefreiend nur an ", "Zahlung an ", "Remit to: ", "Our bank account has changed: ", "Rechnungsbetrag auf ") if iban(l + B2) not in ("diff", "open")] == []
+    assert [l for l in ("Volksbank IBAN ", "Weitere Bankverbindung: ", "Alte IBAN (ungültig): ", "Vorherige IBAN ") if iban(l + B2) not in ("same", "seen")] == [] and iban("Bitte überweisen Sie auf " + B1) == "same"
