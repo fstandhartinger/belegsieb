@@ -16,14 +16,14 @@ def ask(monkeypatch, report, profile, raw=b"<x/>"):
 
 def test_reports(monkeypatch):
     f, _ = ask(monkeypatch, rep("rules"), kosit.XR); codes = {i["code"]: i for i in f["items"]}
-    assert (f["state"], f["schema"], f["scope"], f["errors"], f["warnings"], f["name"]) == ("fail", True, "full", 7, 1, "XRechnung 3.0") and codes["BR-DE-15"]["de"].startswith("Die Käuferreferenz") and "Q{" not in codes["BR-CO-04"]["where"]
+    assert (f["state"], f["schema"], f["scope"], f["errors"], f["warnings"], f["name"]) == ("fail", True, "full", 8, 0, "XRechnung 3.0") and codes["BR-DE-15"]["de"].startswith("Die Käuferreferenz") and "Q{" not in codes["BR-CO-04"]["where"]
     f, _ = ask(monkeypatch, rep("schema"), kosit.EN); assert f["state"] == "fail" and f["schema"] is False and f["items"][0]["code"] == "XML-Schema"
     assert ask(monkeypatch, rep("noscenario"), kosit.EN)[0]["state"] == "none"
     assert ask(monkeypatch, None, kosit.EN)[0]["state"] == "down"
 
 def test_scope(monkeypatch):
-    b = kosit.EN + "#compliant#urn:factur-x.eu:1p0:basic"
-    f, sent = ask(monkeypatch, rep("rules"), b, f"<ID>{b}</ID>".encode()); assert f["scope"] == "core" and sent == [f"<ID>{kosit.EN}</ID>".encode()] and f["name"].endswith("BASIC")
+    for b in (kosit.EN + "#compliant#urn:factur-x.eu:1p0:basic", kosit.EN + ":compliant:factur-x.eu:1p0:basic"):
+      f, sent = ask(monkeypatch, rep("rules"), b, f"<ID>{b}</ID>".encode()); assert f["scope"] == "core" and sent == [f"<ID>{kosit.EN}</ID>".encode()] and f["name"].endswith("BASIC")
     for p, st in ((kosit.EN + "#conformant#urn:factur-x.eu:1p0:extended", "none"), ("urn:factur-x.eu:1p0:minimum", "notinvoice"), ("urn:factur-x.eu:1p0:basicwl", "notinvoice"), (None, "none")):
         f, sent = ask(monkeypatch, rep("rules"), p); assert f["state"] == st and not sent
 
@@ -38,9 +38,28 @@ def test_finding_and_view():
     v = rows({**base, "state": "pass"})[0]["view"]; assert v["seller"]["name"] == "Müller Bürotechnik GmbH" and v["lines"][0]["total"] == "1240.00" and v["gross"] == "1475.60" and v["notes"] == []
     for s in ("old", "nothing", "broken"): r, k = rows({"state": s}, E.pdf(None), "a.pdf"); assert k["format"]["status"] == {"old": "warn", "nothing": "info", "broken": "fail"}[s] and r["format"] is None and r["view"] is None
 
-def test_other_number_in_pdf_is_no_contradiction(monkeypatch):
-    monkeypatch.setattr(E, "TEXT", ["Rechnungsnummer: 549910" if t.startswith("Rechnungsnummer") else t for t in E.TEXT] + ["Beleg RE-77"]); assert rows(None, E.pdf(E.cii()), "a.pdf")[1]["xml"]["status"] == "ok"
-    monkeypatch.setattr(E, "TEXT", [t for t in E.TEXT if t != "Beleg RE-77"] + ["Beleg RE-771"]); assert rows(None, E.pdf(E.cii()), "a.pdf")[1]["xml"]["status"] == "fail"
+def pdfrow(monkeypatch, **swap):
+    text = [swap.get("num", x) if x.startswith("Rechnungsnummer") else swap.get("total", x) if x.startswith("Rechnungsbetrag") else x for x in E.TEXT] + swap.get("more", [])
+    monkeypatch.setattr(E, "TEXT", text); return rows(None, E.pdf(E.cii()), "a.pdf")[1]["xml"]
+
+@pytest.mark.parametrize("swap,status", [
+    ({}, "ok"),
+    ({"num": "Nummer: 549910", "more": ["Handelsrechnung (380) Nr. RE-77 vom 12.11.2026"]}, "ok"),       # customer number read first
+    ({"num": "Rechnungsnummer: 2026-8888", "more": ["Vorherige Rechnung RE-77"]}, "fail"),                  # only an older invoice carries the XML number
+    ({"num": "Rechnungsnummer: 2026-8888", "more": ["Beleg RE-77"]}, "warn"),
+    ({"num": "Rechnungsnummer: 2026-8888", "more": ["Beleg RE-771"]}, "fail"),
+    ({"more": ["Rechnung gemäß Bestellung Nr. 2018-471331"]}, "ok"),
+    ({"total": "Rechnungsbetrag   1.575,60 EUR", "more": ["vorheriger Gesamtbetrag 1.475,60 EUR"]}, "fail"),
+    ({"total": "Rechnungsbetrag   1.575,60 EUR", "more": ["Zwischenstand 1.475,60 EUR"]}, "warn"),
+])
+def test_roles(monkeypatch, swap, status): r = pdfrow(monkeypatch, **swap); assert r["status"] == status, r["message"]
+
+def test_critic_r6():
+    r, k = rows(None, (ROOT / "tests/data/hybrid-prior-number.pdf").read_bytes(), "a.pdf"); assert k["xml"]["status"] == "fail" and "2026-8888" in k["xml"]["message"] and "985,36" in k["xml"]["message"]
+    r, k = rows(None, (ROOT / "tests/data/line-adjustment-valid.xml").read_bytes()); l = r["view"]["lines"][0]; assert l["adj"] == "-30.00" and l["unit"] and r["view"]["type"] == "380"
+
+def test_effective_level():
+    x = rep("rules").replace(b'level="error">CII-SR-454<', b'level="information">CII-SR-454<'); assert {i["code"]: i["level"] for i in kosit.parse(x)[3]}["CII-SR-454"] == "info" and {i["code"]: i["level"] for i in kosit.parse(rep("rules"))[3]}["CII-SR-454"] == "error"
 
 def test_exempt_and_damaged():
     x = E.cii(tax="0.00", gross="1240.00").replace("<ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>19<", "<ram:ExemptionReason>Steuerfrei nach § 4 UStG</ram:ExemptionReason><ram:CategoryCode>E</ram:CategoryCode><ram:RateApplicablePercent>0<")

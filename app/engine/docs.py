@@ -109,6 +109,11 @@ def _t(node, path):
     return (n.text or "").strip() if n is not None and n.text else None
 
 
+def _attr(node, path, name):
+    n = _find(node, path)
+    return n.get(name) if n is not None else None
+
+
 def _d(s):
     if not s: return None
     s = s.strip()
@@ -170,7 +175,7 @@ def _cii(r):
     lines, vat = [], _own(_all(tot, "TaxTotalAmount") if tot is not None else [], _t(se, "InvoiceCurrencyCode"))
     items = [li for li in _all(tr, "IncludedSupplyChainTradeLineItem") if _t(li, "AssociatedDocumentLineDocument/LineStatusReasonCode") not in ("GROUP", "INFORMATION")]
     for li in items:
-        lines.append({"desc": _t(li, "SpecifiedTradeProduct/Name"), "qty": _n(_t(li, "SpecifiedLineTradeDelivery/BilledQuantity")),
+        lines.append({"desc": _t(li, "SpecifiedTradeProduct/Name"), "qty": _n(_t(li, "SpecifiedLineTradeDelivery/BilledQuantity")), "unit": _attr(li, "SpecifiedLineTradeDelivery/BilledQuantity", "unitCode"),
                       "price": _per(_n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount")), _n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity"))),
                       "adj": _adj(_all(li, "SpecifiedLineTradeSettlement/SpecifiedTradeAllowanceCharge"), "ChargeIndicator/Indicator", "ActualAmount"),
                       "total": _n(_t(li, "SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"))})
@@ -211,7 +216,7 @@ def _ubl(r, name):
     lines = []
     for li in _all(r, "InvoiceLine") + _all(r, "CreditNoteLine"):
         qty, price = _n(_t(li, "InvoicedQuantity") or _t(li, "CreditedQuantity")), _per(_n(_t(li, "Price/PriceAmount")), _n(_t(li, "Price/BaseQuantity")))
-        lines.append({"desc": _t(li, "Item/Name"), "qty": qty, "price": price, "adj": _adj(_all(li, "AllowanceCharge"), "ChargeIndicator", "Amount"), "total": _n(_t(li, "LineExtensionAmount"))})
+        lines.append({"desc": _t(li, "Item/Name"), "qty": qty, "unit": _attr(li, "InvoicedQuantity", "unitCode") or _attr(li, "CreditedQuantity", "unitCode"), "price": price, "adj": _adj(_all(li, "AllowanceCharge"), "ChargeIndicator", "Amount"), "total": _n(_t(li, "LineExtensionAmount"))})
     pay = [(_t(x, "PayeeFinancialAccount/ID"), _t(x, "PayeeFinancialAccount/Name")) for x in _all(r, "PaymentMeans")]
     return {"format": "UBL", "profile": _t(r, "CustomizationID"), "ref": _t(r, "BuyerReference"), "notes": [n.text.strip() for n in _all(r, "Note") if n.text and n.text.strip()], "terms": _t(r, "PaymentTerms/Note"), "type": _t(r, name + "TypeCode") or ("381" if name == "CreditNote" else "380"), "number": _t(r, "ID"), "date": _d(_t(r, "IssueDate")),
             "seller": party("AccountingSupplierParty"), "buyer": party("AccountingCustomerParty"),
@@ -224,7 +229,7 @@ def view(f):
     """The invoice data of the XML as plain values, so that the browser can show a readable invoice."""
     s = lambda v: None if v is None else f"{v:f}" if isinstance(v, Decimal) else str(v)[:2000]
     return {**{k: s(f[k]) for k in ("type", "number", "date", "service_date", "service_from", "service_to", "due", "currency", "net", "vat", "gross", "payable", "holder", "ref", "terms")}, "adj": s(f["adj"] or None), "seller": {k: s(v) for k, v in f["seller"].items()}, "buyer": {k: s(v) for k, v in f["buyer"].items()},
-            "ibans": f["ibans"][:5], "notes": [s(n) for n in f["notes"][:10]], "taxes": [{k: s(t[k]) for k in ("rate", "base", "tax", "reason")} for t in f["taxes"][:20]], "lines": [{k: s(l[k]) for k in ("desc", "qty", "price", "total")} for l in f["lines"][:300]], "n_lines": f["n_lines"]}
+            "ibans": f["ibans"][:5], "notes": [s(n) for n in f["notes"][:10]], "taxes": [{k: s(t[k]) for k in ("rate", "base", "tax", "reason")} for t in f["taxes"][:20]], "lines": [{**{k: s(l[k]) for k in ("desc", "qty", "unit", "price", "total")}, "adj": s(l["adj"] or None)} for l in f["lines"][:300]], "n_lines": f["n_lines"]}
 
 
 def xml_as_text(f):

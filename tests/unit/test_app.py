@@ -254,6 +254,7 @@ def test_indexnow(c): assert c.get(f"/{main.INDEXNOW}.txt").text == main.INDEXNO
 def test_erechnung_page(c):
     h = c.get("/de/xrechnung-zugferd-validator", headers={"referer": "https://www.google.com/"}).text; ids = re.findall(r'data-sample="([\w-]+)"', h); assert ids == ["xr-konto", "zf-iban", "xr-format", "xr-ok"] and 'data-open="1"' in h
     assert "xr-ok" not in c.get("/de").text
+    for p in ("/de/xrechnung-zugferd-validator", "/de/dext-klippa-alternative", "/invoice-exception-checker"): x = c.get(p).text; assert "&#34;" not in "".join(re.findall(r"href=[^ >]*", x)) and re.search(r'href="#(pruefen|check)"', x) and re.search(r'id="(pruefen|check)"', x), p
     got = {i: c.post("/api/check?lang=de", json={"sample": i}).json() for i in ids}
     k = {i: {f["key"]: f["status"] for f in r["findings"]} for i, r in got.items()}
     assert got["xr-ok"]["verdict"] == "clean" and k["xr-konto"]["iban_known"] == "fail" and k["xr-konto"]["format"] == "ok" and k["zf-iban"]["xml"] == "fail" and k["xr-format"]["format"] == "warn" and all(r["view"] for r in got.values()), k

@@ -3,6 +3,7 @@ status: ok | warn | fail | info.  source: rule | model | both"""
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import re
+from . import hybrid
 from .fields import iban_ok, money, dates
 
 C = Decimal("0.01")
@@ -218,18 +219,15 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     if lim > 0 and gross is not None and gross > lim: R.add("limit", "warn", m(gross), f"Über Ihrer Freigabegrenze von {m(lim)}.", f"Above your approval limit of {m(lim)}.", act=("Zweite Freigabe einholen.", "Get a second approval."))
     # ---- hybrid e-invoice: XML is legally leading, PDF is what people read
     if xml and visible is not None and xml.get("_hybrid"):
-        # A value counts as contradicting only if the PDF does not show the XML value anywhere: a customer number read as the invoice number is no contradiction.
-        diffs, vf, vt = [], xml["_visible"], xml.get("_text") or ""
-        flat = re.sub(r"\s", "", vt).upper()
-        shown = lambda a: any(re.search(r"(?<![\d.,])" + re.escape(s) + r"(?![\d])", vt) for s in (fmt(abs(a), "de"), fmt(abs(a), "en"), f"{abs(q(a)):.2f}", f"{abs(q(a)):.2f}".replace(".", ","), fmt(abs(a), "de").replace(".", " "), fmt(abs(a), "de").replace(".", "\u00a0")))
-        named = lambda s: re.search(r"(?<![A-Z0-9])" + r"\s*".join(re.escape(c) for c in re.sub(r"\s", "", s).upper()) + r"(?![A-Z0-9])", vt.upper())
-        for k, a, b in (("gross", xml["gross"], vf["gross"]), ("net", xml["net"], vf["net"])):
-            if a is not None and b is not None and abs(a - b) > C and not shown(a): diffs.append(f"{LAB['f_' + k][i]}: XML {m(a)} / PDF {m(b)}")
-        if xml["number"] and vf["number"] and norm(xml["number"]) != norm(vf["number"]) and not named(xml["number"]): diffs.append(f"{LAB['number'][i]}: XML {xml['number']} / PDF {vf['number']}")
-        xi = [re.sub(r"\s", "", x).upper() for x in xml["ibans"]]
-        if xi and vf["ibans"] and not set(xi) & set(vf["ibans"]) and not any(x in flat for x in xi): diffs.append(f"IBAN: XML {pretty(xi[0])} / PDF {pretty(vf['ibans'][0])}")
-        if diffs: R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + "; ".join(diffs), "The XML and the visible PDF contradict each other. " + "; ".join(diffs), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match"))
-        else: R.add("xml", "ok", xml["format"], "Beträge, Nummer und IBAN stimmen in XML und PDF überein.", "Amounts, number and IBAN match in XML and PDF.")
+        res, lab = hybrid.compare(xml, xml["_visible"], xml.get("_text") or ""), {"number": LAB["number"][i], "gross": LAB["f_gross"][i], "net": LAB["f_net"][i], "iban": "IBAN"}
+        show = lambda k, v: "–" if v is None else m(v) if k in ("gross", "net") else pretty(v) if k == "iban" else str(v)
+        part = lambda st: "; ".join(f"{lab[k]}: XML {show(k, a)} / PDF {show(k, b)}" for k, (t, a, b) in res.items() if t == st)
+        same = ", ".join(lab[k] for k, (t, _, _) in res.items() if t == "same")
+        ask = ("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match")
+        if part("diff"): R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + part("diff"), "The XML and the visible PDF contradict each other. " + part("diff"), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=ask)
+        elif part("open"): R.add("xml", "warn", None, "Im PDF stehen mehrere mögliche Werte, die Übereinstimmung mit der XML ist nicht gesichert. " + part("open"), "The PDF names several possible values, so a match with the XML is not established. " + part("open"), act=("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
+        elif same: R.add("xml", "ok", xml["format"], f"In XML und PDF gleich: {same}.", f"The same in XML and PDF: {same}.")
+        else: R.add("xml", "info", xml["format"], "Im sichtbaren PDF waren keine vergleichbaren Angaben lesbar.", "The visible PDF showed no comparable details.")
     if form: _format(R, form)
     # ---- second check of values captured by another tool
     if extracted: _captured(R, f, sem, extracted, lang, i)

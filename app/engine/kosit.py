@@ -59,6 +59,7 @@ def parse(xml):
     if ass is None: raise ValueError("no assessment")
     if any(loc(e) == "noScenarioMatched" for e in r): return False, False, None, []
     schema, out = True, {}
+    level = {c: e.get("level") for e in r.iter() if loc(e) == "customLevel" for c in (e.text or "").split()}  # the configuration raises or lowers single rules
     for step in r.iter():
         if loc(step) != "validationStepResult": continue
         xsd = step.get("id") in ("val-xsd", "val-xml")
@@ -68,7 +69,7 @@ def parse(xml):
             text = re.sub(r"\s+", " ", "".join(m.itertext())).strip(); code = "XML-Schema" if xsd else m.get("code") or "?"
             k = (code, text if xsd else "")
             if k in out: out[k]["n"] += 1; continue
-            out[k] = {"code": code, "level": {"warning": "warning", "information": "info"}.get(m.get("level"), "error"), "text": re.sub(r"^\[[\w.-]+\]\s*-?\s*", "", text)[:600], "de": None if xsd else DE.get(code), "where": _where(m.get("xpathLocation")), "n": 1}
+            out[k] = {"code": code, "level": {"warning": "warning", "information": "info"}.get(level.get(m.get("code"), m.get("level")), "error"), "text": re.sub(r"^\[[\w.-]+\]\s*-?\s*", "", text)[:600], "de": None if xsd else DE.get(code), "where": _where(m.get("xpathLocation")), "n": 1}
     rank = {"error": 0, "warning": 1, "info": 2}
     return any(loc(e) == "accept" for e in ass), True, schema, sorted(out.values(), key=lambda x: rank[x["level"]])
 
@@ -80,7 +81,7 @@ async def validate(raw, profile, kind=""):
     p = profile or ""
     if re.search(r"(factur-x|zugferd).*:(minimum|basicwl)$", p, re.I): out["state"] = "notinvoice"; return out
     if p not in OFFICIAL:
-        if not p.startswith(EN + "#compliant#") or "#conformant#" in p: return out
+        if not re.match(re.escape(EN) + r"[#:]compliant[#:]", p) or re.search(r"[#:]conformant[#:]", p): return out  # early Factur-X files write the profile with colons
         out["scope"] = "core"; raw = raw.replace(p.encode(), EN.encode(), 1)
     try:
         r = await _http().post(f"http://127.0.0.1:{PORT}/invoice", content=raw, headers={"Content-Type": "application/xml"})
