@@ -301,6 +301,7 @@ async def account(req: Request, lang: str = "de", welcome: str = ""):
 @app.post("/account/login")
 async def login(req: Request):
     f = await req.form(); lang = "de" if f.get("lang") == "de" else "en"
+    if req.headers.get("host") in OLD: return page(req, "problem", lang, 409, msg=("BelegSieb hat eine neue Adresse. Bitte melden Sie sich dort an: " if lang == "de" else "BelegSieb has a new address. Please sign in there: ") + BASE + "/account?lang=" + lang)
     if await asyncio.to_thread(store.bump, "l:" + visitor(req), day(), 15) is None: return page(req, "problem", lang, 429, msg=MSG["busy"][0 if lang == "de" else 1])
     key, email, num = str(f.get("key") or "").strip(), str(f.get("email") or "").strip(), str(f.get("invoice") or "").strip().upper()
     try:
