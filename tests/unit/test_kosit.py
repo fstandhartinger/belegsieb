@@ -101,7 +101,7 @@ MIXED = {"taxes": [{"base": Decimal("700"), "tax": Decimal("133")}, {"base": Dec
     ("gross", "open", (), ["Endpreis 744,00 EUR"], {}), ("gross", "open", (), ["Endpreis 0,00 EUR"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 (vorherige Rechnungsnummer 2026-1190)"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 ersetzt 2026-1190"], {}),
     ("iban", "diff", (), ["Neue IBAN " + B2 + " (vorherige IBAN " + B1 + ")"], {}), ("gross", "same", (), ["Saldo nach Anzahlung 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "same", (), ["Summe 744,00", "Rabatt gesamt 30,00", "Skontobetrag 26,56"], {}),
     # critic r11: resulting totals next to discount words, one VAT rate as final price
-    ("gross", "open", (), ["Endpreis nach Skonto 985,36 EUR"], {}), ("gross", "open", (), ["Zahlbetrag nach Abzug der Anzahlung 985,36 EUR"], {}), ("gross", "open", (), ["Bitte überweisen Sie ohne Abzug 985,36 EUR"], {}),
+    ("skonto", "skonto", (), ["Endpreis nach Skonto 985,36 EUR"], {}), ("gross", "open", (), ["Zahlbetrag nach Abzug der Anzahlung 985,36 EUR"], {}), ("gross", "open", (), ["Bitte überweisen Sie ohne Abzug 985,36 EUR"], {}),
     ("gross", "open", (), ["Endpreis inkl. Versandgebühr 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 400,00 EUR"], {}),
     ("gross", "open", (), ["Endpreis 833,00 EUR"], MIXED), ("gross", "same", (), ["Brutto 19 % 833,00 EUR", "Brutto 7 % 52,36 EUR"], MIXED),
     ("gross", "same", (), ["Zahlung 17.11.2026 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "open", (), ["Bitte überweisen Sie 200,00 EUR"], {"payable": Decimal("685.36")}),
@@ -330,3 +330,23 @@ MORE_HARMLESS = [
 def test_wording_more():
     alarm = lambda l: any(v in ("open", "diff", "skonto") for v in roles((), l).values())
     assert [l for l in MORE_CONFLICT if not alarm(l)] == [] and [l for l in MORE_HARMLESS if alarm(l)] == []
+
+def test_cash_discount_binding(monkeypatch):
+    st = lambda *l: {v for v in roles((), l).values() if v in ("open", "diff", "skonto")}
+    wrong = [("2 % Skonto auf 744,00 EUR: Abzug 17,71 EUR",), ("Bei Zahlung binnen 5 Tagen 2 % Skonto: Zahlbetrag 867,65 EUR", "Bei Zahlung binnen 10 Tagen 3 % Skonto: Zahlbetrag 867,65 EUR"), ("2 % Skonto auf 744,00 EUR", "Abzug 10,00 EUR"), ("2 % Skonto", "Abzug 10,00 EUR"),
+             ("Skonto: Abzug 141,36 EUR",), ("Skonto", "Abzug 141,36 EUR"), ("10 Tage 2 % Skonto, 30 Tage netto 985,36 EUR",), ("Zahlbar innerhalb 30 Tagen netto 985,36 EUR",), ("Net 30 days 985.36 EUR",), ("3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 858,80 EUR",), ("2 % Skonto 17,71 EUR, Zahlbetrag 880,00 EUR",), ("2 % Skonto auf 985,36 EUR",)]
+    fine = [("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR",), ("Bei Zahlung binnen 5 Tagen 3 % Skonto: Zahlbetrag 858,80 EUR", "Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 867,65 EUR"), ("2 % Skonto auf 744,00 EUR", "Abzug 14,88 EUR"), ("2 % Skonto", "Abzug 17,71 EUR"), ("Skonto: Abzug 17,71 EUR",),
+            ("10 Tage 2 % Skonto, 30 Tage netto 885,36 EUR",), ("Net 30 days 885.36 EUR",), ("2 % Skonto 17,71 EUR, Zahlbetrag 867,65 EUR",), ("Rechnungsbetrag 885,36 EUR, bei Zahlung bis 05.12.2026 2 % Skonto",), ("Bei Zahlung bis 05.12.2026 abzüglich 2 % Skonto von 17,71 EUR",), ("10 Tage 2 % Skonto (17,71 EUR), 30 Tage netto",), ("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR, Zahlbetrag 870,48 EUR",)]
+    assert [l for l in wrong if not st(*l)] == [] and [l for l in fine if st(*l)] == []
+    r = pdfrow(monkeypatch, more=["10 Tage 2 % Skonto, 30 Tage netto 1.575,60 EUR"]); assert r["status"] != "ok" and "Skonto" not in r["message"] and "1.575,60" in r["message"]
+
+PAYABLE = ['Bei Zahlung binnen 10 Tagen {p} % Skonto: Zahlbetrag {x} EUR','Zahlbar bis 05.12.2026 abzüglich {p} % Skonto: {x} EUR','Bis 05.12.2026 mit {p} % Skonto {x} EUR','Zahlbetrag bei {p} % Skonto {x} EUR','{p} % Skonto bis 05.12.2026|Zahlbetrag {x} EUR','Zahlbetrag {x} EUR bei {p} % Skonto','{p}% Skonto innerhalb von 10 Tagen = {x} EUR','Rechnungsbetrag abzgl. {p} % Skonto {x} EUR','{p} % cash discount within 10 days, amount payable {x} EUR','Skonto {p} %, zu zahlen {x} EUR']
+SAVING = ['{p} % Skonto: Abzug {x} EUR','Skonto {p} % = {x} EUR','Skonto ({p} %) {x} EUR','{p} % Skonto|Abzug {x} EUR','Skontobetrag {p} %: {x} EUR','abzgl. {p} % Skonto {x} EUR','{p} % Skonto auf 885,36 EUR = {x} EUR','Skontobetrag {x} EUR ({p} %)']
+def test_cash_discount_product():
+    show = lambda x: f"{x:.2f}".replace(".", ","); g = Decimal("885.36"); missed, false = [], []
+    alarm = lambda t, p, x: any(v in ("open", "diff", "skonto") for v in roles((), t.format(p=p, x=show(x)).split("|")).values())
+    for p in ("1", "2", "2,5", "3,00", "10"):
+        save = (g * Decimal(p.replace(",", ".")) / 100).quantize(Decimal("0.01"), "ROUND_HALF_UP")
+        for texts, right in ((PAYABLE, g - save), (SAVING, save)):
+            missed += [(t, p, d) for t in texts for d in ("0.01", "-0.01", "5", "100", "-7.31") if right + Decimal(d) > 0 and not alarm(t, p, right + Decimal(d))]; false += [(t, p) for t in texts if alarm(t, p, right)]
+    assert missed == [] and false == []
