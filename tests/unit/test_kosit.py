@@ -4,7 +4,8 @@ from pathlib import Path
 import httpx, pytest
 ROOT = Path(__file__).parents[2]; sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import test_einvoice as E
-from app.engine import check, docs, kosit
+from decimal import Decimal
+from app.engine import check, docs, fields, hybrid, kosit
 
 rep = lambda n: (ROOT / f"tests/data/kosit-{n}.xml").read_bytes()
 
@@ -67,3 +68,25 @@ def test_exempt_and_damaged():
     with pytest.raises(docs.DocError) as e: rows(None, E.cii().encode()[:-40])
     assert e.value.code == "xml_broken"
     assert asyncio.run(docs.load("a.pdf", E.pdf(E.cii()[:-40])))["broken"]
+
+B1, B2 = "DE89 3704 0044 0532 0130 00", "DE02 1203 0000 0000 2020 51"
+BASE = ["Rechnungsnummer: 2026-1190", "1  Aktenschrank   3 Stk   248,00   744,00", "Nettobetrag 744,00 EUR", "zzgl. 19 % USt 141,36 EUR", "Rechnungsbetrag 885,36 EUR", "IBAN " + B1]
+def roles(swap=(), more=(), **xml):
+    t = [l.replace(a, b) for l in BASE for a, b in [swap or ("~", "~")]] + list(more); x = {"number": "2026-1190", "type": "380", "net": Decimal("744"), "vat": Decimal("141.36"), "gross": Decimal("885.36"), "payable": Decimal("885.36"), "adj": Decimal(0), "ibans": [B1.replace(" ", "")], **xml}
+    return {k: v[0] for k, v in hybrid.compare(x, fields.extract("\n".join(t)), "\n".join(t)).items()}
+
+@pytest.mark.parametrize("key,want,swap,more,xml", [
+    # critic r7: a value in another role is no evidence
+    ("gross", "diff", ("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag 985,36 EUR; Anzahlung 885,36 EUR; zu zahlen 100,00 EUR"), [], {}),
+    ("payable", "diff", ("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag 985,36 EUR; Anzahlung 885,36 EUR; zu zahlen 100,00 EUR"), [], {}),
+    ("gross", "open", ("885,36", "-885,36"), [], {}), ("gross", "open", ("885,36 EUR", "885,36- EUR"), [], {}), ("net", "open", ("Nettobetrag 744", "Nettobetrag 844"), [], {}),
+    ("number", "open", ("2026-1190", "20261190"), [], {}), ("number", "diff", ("2026-1190", "2026-1190-2"), [], {}), ("number", "open", ("Rechnungsnummer: 2026-1190", "Rechnungsnummer: 2026 1190"), [], {}),
+    ("iban", "diff", (), ["Zahlung bitte ausschließlich auf IBAN " + B2], {}), ("iban", "open", (), ["Zahlung bitte auf", "IBAN " + B2], {}), ("iban", "seen", (), ["Volksbank Passau IBAN " + B2], {}),
+    ("iban", "diff", (B1, B2), ["Vorherige IBAN " + B1], {}),
+    # ordinary layouts must not raise an alarm
+    ("gross", "same", (), ["Anzahlung 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("payable", "same", (), ["Anzahlung 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}),
+    ("gross", "same", ("Rechnungsbetrag 885,36", "Gesamtbetrag inkl. 19 % MwSt 885,36"), ["Gesamtbetrag abzgl. 3 % Skonto 858,80 EUR"], {}), ("gross", "same", ("885,36", "-885,36"), [], {"type": "381"}),
+    ("gross", "same", ("Rechnungsbetrag 885,36", "Gesamtbetrag 744,00 141,36 885,36"), [], {}), ("gross", "same", ("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag\n885,36 EUR"), [], {}),
+    ("gross", "seen", ("Rechnungsbetrag 885,36 EUR", "Nettobetrag\nUSt\nRechnungsbetrag\n744,00\n141,36\n885,36"), [], {}), ("net", "same", (), ["Netto 19 % 700,00 EUR", "Netto 7 % 44,00 EUR"], {}),
+])
+def test_named_roles(key, want, swap, more, xml): assert roles(swap, more, **xml)[key] == want

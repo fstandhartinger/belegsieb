@@ -219,14 +219,15 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     if lim > 0 and gross is not None and gross > lim: R.add("limit", "warn", m(gross), f"Über Ihrer Freigabegrenze von {m(lim)}.", f"Above your approval limit of {m(lim)}.", act=("Zweite Freigabe einholen.", "Get a second approval."))
     # ---- hybrid e-invoice: XML is legally leading, PDF is what people read
     if xml and visible is not None and xml.get("_hybrid"):
-        res, lab = hybrid.compare(xml, xml["_visible"], xml.get("_text") or ""), {"number": LAB["number"][i], "gross": LAB["f_gross"][i], "net": LAB["f_net"][i], "iban": "IBAN"}
-        show = lambda k, v: "–" if v is None else m(v) if k in ("gross", "net") else pretty(v) if k == "iban" else str(v)
+        res, lab = hybrid.compare(xml, xml["_visible"], xml.get("_text") or ""), {"number": LAB["number"][i], "gross": LAB["f_gross"][i], "net": LAB["f_net"][i], "payable": ("Zahlbetrag", "Amount due")[i], "iban": "IBAN"}
+        show = lambda k, v: "–" if v is None else m(v) if k in ("gross", "net", "payable") else pretty(v) if k == "iban" else str(v)
         part = lambda st: "; ".join(f"{lab[k]}: XML {show(k, a)} / PDF {show(k, b)}" for k, (t, a, b) in res.items() if t == st)
-        same = ", ".join(lab[k] for k, (t, _, _) in res.items() if t == "same")
+        same, seen = (", ".join(lab[k] for k, (t, _, _) in res.items() if t == st) for st in ("same", "seen"))
         ask = ("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match")
         if part("diff"): R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + part("diff"), "The XML and the visible PDF contradict each other. " + part("diff"), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=ask)
-        elif part("open"): R.add("xml", "warn", None, "Im PDF stehen mehrere mögliche Werte, die Übereinstimmung mit der XML ist nicht gesichert. " + part("open"), "The PDF names several possible values, so a match with the XML is not established. " + part("open"), act=("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
-        elif same: R.add("xml", "ok", xml["format"], f"In XML und PDF gleich: {same}.", f"The same in XML and PDF: {same}.")
+        elif part("open"): R.add("xml", "warn", None, "Die Übereinstimmung von XML und PDF ist nicht gesichert. " + part("open"), "A match between XML and PDF is not established. " + part("open"), act=("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
+        elif same or seen: R.add("xml", "ok" if same else "info", xml["format"], " ".join(filter(None, (same and f"In XML und PDF gleich: {same}.", seen and f"Auch im PDF gefunden, dort aber nicht eindeutig bezeichnet: {seen}."))),
+                                 " ".join(filter(None, (same and f"The same in XML and PDF: {same}.", seen and f"Also found in the PDF, but not clearly named there: {seen}."))))
         else: R.add("xml", "info", xml["format"], "Im sichtbaren PDF waren keine vergleichbaren Angaben lesbar.", "The visible PDF showed no comparable details.")
     if form: _format(R, form)
     # ---- second check of values captured by another tool

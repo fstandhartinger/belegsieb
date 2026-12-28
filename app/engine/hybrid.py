@@ -1,68 +1,114 @@
 """Compare the XML of a hybrid e-invoice with its visible PDF by the role a value has, not by its mere presence.
-Every field ends as: same | diff | open (the PDF names several candidates) | None (the PDF shows nothing comparable)."""
+Every field ends as: same (named as such, nothing contradicts) | seen (printed, but without a clear name) | open (contradicting or unclear) | diff | None (nothing comparable)."""
 import re
 from decimal import Decimal
 from .fields import money
 
 # lines that speak about another document or about something no longer valid
 PAST = re.compile(r"\b(?:vorherig|vorig|vorangegangen|ursprünglich|früher|bisherig|alte[nrs]?\b|storn|korrigiert|berichtigt|ersetzt|bezug|nicht mehr|ungültig|zu(?:r)? rechnung\b|gemäß rechnung|previous|prior|original|former|replaces|old\b|no longer|cancel|refers? to)", re.I)
-NUM = re.compile(r"(?:rechnungs?[-\s]?(?:nummer|nr\b\.?|no\b\.?)|(?:rechnung|gutschrift)\s*(?:\([^)\n]{0,40}\)\s*){0,2}nr\.|invoice\s*(?:number|no\b\.?|nr\b\.?|#))\s*[:#]?\s*((?=[A-Za-z\-/_.]{0,12}\d)[A-Za-z0-9][A-Za-z0-9\-/_.]{0,34})", re.I)
-TOTAL = re.compile(r"rechnungsbetrag|rechnungssumme|gesamtbetrag|gesamtsumme|endbetrag|endsumme|zahlbetrag|bruttosumme|bruttobetrag|zu zahlen|total ttc|total due|amount due|balance due|grand total|invoice total|amount payable", re.I)
-NOTOTAL = re.compile(r"netto|\bnet\b|zuschl|abschl|nachl|rabatt|skonto|anzahl|teilzahl|bereits|discount|charges|allowance|\bust\b|mwst|umsatzsteuer|\bvat\b|\btax\b", re.I)
-AMOUNT = re.compile(r"(?<![\d.,])-?(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)[.,]\d{2}(?![\d]|[.,]\d)")
-key = lambda s: re.sub(r"[^A-Z0-9]", "", s.upper())
+NAME = r"(?:rechnungs?[-\s]?(?:nummer|nr\b\.?|no\b\.?)|(?:rechnung|gutschrift)\s*(?:\([^)\n]{0,40}\)\s*){0,2}nr\.|invoice\s*(?:number|no\b\.?|nr\b\.?|#))\s*[:#]?\s*"
+NUM = re.compile(NAME + r"((?=[A-Za-z\-/_.]{0,12}\d)[A-Za-z0-9][A-Za-z0-9\-/_.]{0,34})", re.I)
+AMOUNT = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)[.,]\d{2}(?![\d]|[.,]\d)")
+INCL = re.compile(r"\b(?:inkl|incl|einschl|including|mit)[a-zäöü]*\.?[\s\d.,%a-zäöü]{0,24}?(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)\b\.?", re.I)
+# the last name before an amount decides its role; the first alternative wins, so "Rechnungsbetrag netto" is a net amount
+ROLE = re.compile(r"(?P<net>(?:rechnungs|gesamt|waren)?-?(?:betrag|summe|total|amount)[\s(]*(?:netto\b|net\b|ohne|excl|zzgl)|(?:netto|\bnet\b)[\s-]*(?:rechnungs|gesamt|waren)?(?:betrag|summe|wert|total|amount)?)"
+                  r"|(?P<other>zuschl|abschl|abzug|nachl|rabatt|skonto|anzahl|teilzahl|bereits|gezahlt|erhalten|zwischensumme|subtotal|discount|charge|allowance|prepa|deposit|\bpaid\b|steuer|\bust\b|mwst|\bvat\b|\btax\b)"
+                  r"|(?P<due>zahlbetrag|zu zahlen|restbetrag|offener betrag|total due|amount due|balance due|amount payable)"
+                  r"|(?P<gross>rechnungsbetrag|rechnungssumme|gesamtbetrag|gesamtsumme|endbetrag|endsumme|bruttosumme|bruttobetrag|total ttc|grand total|invoice total)", re.I)
+PAY = re.compile(r"zahl(?:ung|en|bar)|überweis|ausschließlich|\bnur\b|\bneue?\b|geändert|\bpay|remit|transfer|\bonly\b|\bnew\b|changed", re.I)
+IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}")
+WORD, CUR = re.compile(r"[A-Za-zÄÖÜäöü]{2}"), re.compile(r"EUR|CHF|USD|GBP")
 C = Decimal("0.01")
 
 
-def _amounts(line):
-    out = []
-    for m in AMOUNT.findall(line):
-        try: out.append(abs(money(m.replace("\u00a0", " "))))
-        except Exception: pass
+def _signed(line, m):
+    v = money(m.group().replace("\u00a0", " "))
+    return -v if re.search(r"[-−–](?:€|EUR|\$)?\s?$", line[:m.start()]) and not re.search(r"\w[-−–]$", line[:m.start()]) or re.match(r"[-−](?!\w)", line[m.end():]) else v
+
+
+def _amounts(lines):
+    """[(role, amount)]: a run of amounts without words between them is one table row, its name belongs to the last one."""
+    out, amt = [], [bool(AMOUNT.search(l)) for l in lines]
+    for i, l in enumerate(lines):
+        row, pos = [], 0
+        for m in AMOUNT.finditer(l):
+            label = l[pos:m.start()]; pos = m.end()
+            if row and not WORD.search(CUR.sub("", label)): label, row[-1][0] = row[-1][0], ""
+            row.append([label, _signed(l, m)])
+        # "Rechnungsbetrag" on one line and its amount alone on the next; columns of names followed by columns of amounts stay unnamed
+        if len(row) == 1 and i and not amt[i - 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", l) and not (i + 1 < len(lines) and amt[i + 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", lines[i + 1])): row[0][0] = lines[i - 1]
+        for label, v in row:
+            r = list(ROLE.finditer(INCL.sub(" ", label))); out.append((r[-1].lastgroup if r else "", v, "%" in label))
     return out
+
+
+def _resolve(x, named, seen, past, known, credit, vis):
+    eq = lambda a: abs(abs(a) - abs(x)) <= C
+    flip = lambda a: a != 0 and (a < 0) != (x < 0) and not credit
+    hit = [a for a in named if eq(a)]; other = [a for a in named if not eq(a) and not any(abs(abs(a) - k) <= C for k in known)]
+    turned = next((a for a in hit if flip(a)), None)
+    if turned is not None: return "open", turned
+    if other: return ("open" if hit or any(map(eq, seen)) else "diff"), other[0]
+    if hit: return "same", x
+    if any(eq(a) and not flip(a) for a in seen): return "seen", x
+    if named: return "diff", named[0]
+    if any(map(eq, seen + past)): return "open", None
+    return ("diff", vis) if vis is not None and not any(abs(abs(vis) - k) <= C for k in known + [abs(x)]) else (None, None)
+
+
+def _number(x, vis, now, past):
+    strict = r"(?<![A-Z0-9])(?<![A-Z0-9][-/_])" + r"\s+".join(re.escape(p) for p in x.upper().split()) + r"(?![A-Z0-9]|[-/_.][A-Z0-9])"
+    word = re.compile(strict); after = re.compile(strict[len(r"(?<![A-Z0-9])(?<![A-Z0-9][-/_])"):])
+    key = lambda s: re.sub(r"[^A-Z0-9]", "", s.upper())
+    hit, other = False, None
+    for l in now:
+        for m in re.finditer(NAME, l, re.I):
+            if after.match(l[m.end():].upper()): hit = True
+            elif n := NUM.match(l, m.start()): other = other or n[1].rstrip(".-/_")
+    here = any(word.search(l.upper()) for l in now)
+    if other: return ("open" if here or key(other) == key(x) or key(x).startswith(key(other)) else "diff"), other
+    if hit: return "same", x
+    if here: return "seen", x
+    if vis and key(vis) == key(x): return "open", vis
+    if any(word.search(l.upper()) for l in past): return "open", vis if vis and vis != x else None
+    return ("diff", vis) if vis else (None, None)
+
+
+def _iban(xi, vis, now):
+    strong = weak = mine = None; found, seen = [], False
+    for i, l in enumerate(now):
+        flat = re.sub(r"\s", "", l).upper()
+        for b in dict.fromkeys(vis + xi):
+            if b not in flat: continue
+            if b in xi: seen = True; mine = mine or bool(PAY.search(l)); continue
+            found.append(b)
+            if PAY.search(l): strong = strong or b
+            elif i and PAY.search(now[i - 1]): weak = weak or b
+    if not seen:
+        joined = re.sub(r"\s", "", " ".join(now)).upper()      # an account number broken over two lines
+        seen = any(b in joined for b in xi)
+    fresh = found or [b for b in vis if b not in xi]
+    if not seen: return ("diff", fresh[0]) if fresh else ("open", None)
+    if strong and not mine: return "diff", strong
+    if strong or weak: return "open", strong or weak
+    return ("seen" if found else "same"), xi[0]
 
 
 def compare(xml, vis, text):
     lines = [l for l in text.splitlines() if l.strip()]
     now, past = [l for l in lines if not PAST.search(l)], [l for l in lines if PAST.search(l)]
-    has = lambda v, vals: any(abs(v - x) <= C for x in vals)
-    res = {}
-    # ---- number
-    x = xml["number"]
-    if x:
-        word = re.compile(r"(?<![A-Z0-9])" + r"\s*".join(re.escape(c) for c in re.sub(r"\s", "", x).upper()) + r"(?![A-Z0-9])")
-        inl = lambda ls: any(word.search(l.upper()) for l in ls)
-        named = [m.rstrip(".-/_") for l in now for m in NUM.findall(l)]
-        other = next((n for n in named if key(n) != key(x)), None)
-        if named and other is None: st, pdf = "same", x
-        elif named: st, pdf = ("open" if inl(now) else "diff"), other
-        elif inl(now): st, pdf = "same", x
-        elif inl(past): st, pdf = "open", vis["number"] if vis["number"] and key(vis["number"]) != key(x) else None
-        elif vis["number"]: st, pdf = ("same" if key(vis["number"]) == key(x) else "diff"), vis["number"]
-        else: st, pdf = None, None
-        res["number"] = (st, x, pdf)
-    # ---- total: the gross amount or, after prepayments, the amount due
-    g = xml["gross"]
-    if g is not None:
-        ok = [abs(v) for v in (g, xml.get("payable")) if v is not None]; cand = [a[-1] for l in now if TOTAL.search(l) and not NOTOTAL.search(l) for a in [_amounts(l)] if a]
-        everywhere = [a for l in now for a in _amounts(l)]; other = next((c for c in cand if not has(c, ok)), None)
-        if cand and other is None: st, pdf = "same", g
-        elif cand: st, pdf = ("open" if has(abs(g), everywhere) else "diff"), other
-        elif has(abs(g), everywhere): st, pdf = "same", g
-        elif has(abs(g), [a for l in past for a in _amounts(l)]): st, pdf = "open", None
-        elif vis["gross"] is not None: st, pdf = ("same" if has(abs(vis["gross"]), ok) else "diff"), vis["gross"]
-        else: st, pdf = None, None
-        res["gross"] = (st, g, pdf)
-    # ---- net: only a clear difference counts
-    n = xml["net"]
-    if n is not None and vis["net"] is not None:
-        res["net"] = ("same" if abs(abs(n) - abs(vis["net"])) <= C else None if has(abs(n), [a for l in now for a in _amounts(l)]) else "diff", n, vis["net"])
-    # ---- bank account
-    flat = lambda ls: re.sub(r"\s", "", " ".join(ls)).upper()
+    res, a = {}, _amounts(now); old = [v for _, v, _ in _amounts(past)]; credit = xml.get("type") in ("381", "384", "389")
+    of = lambda *r: [v for k, v, _ in a if k in r]
+    if xml["number"]: res["number"] = _number(xml["number"], vis["number"], now, past)
+    net, gross, due = xml["net"], xml["gross"], xml.get("payable")
+    parts = [t.get(k) for t in xml.get("taxes") or [] for k in ("base", "tax")] + [l.get("total") for l in xml.get("lines") or []] + [xml.get("vat"), xml.get("adj")]
+    if None not in (net, xml.get("adj")): parts.append(net - xml["adj"])
+    known = lambda *more: [abs(v) for v in parts + list(more) if v is not None]
+    printed = lambda v: v if v is not None and any(abs(abs(v) - abs(y)) <= C for _, y, _ in a) else None
+    if gross is not None: res["gross"] = _resolve(gross, of("gross"), of(""), old, known(net, due), credit, printed(vis["gross"]))
+    # an amount due is only compared when the PDF names one
+    if due is not None and of("due"): res["payable"] = _resolve(due, of("due"), of(""), old, known(), credit, None)
+    if net is not None: res["net"] = _resolve(net, [v for k, v, pct in a if k == "net" and not pct], of("", "net", "other"), old, known(), credit, printed(vis["net"]))
     xi = [re.sub(r"\s", "", b).upper() for b in xml["ibans"]]
-    if xi and vis["ibans"]:
-        fresh = [b for b in vis["ibans"] if b in flat(now)]
-        if any(b in flat(now) for b in xi): st, pdf = "same", xi[0]
-        else: st, pdf = "diff", (fresh or vis["ibans"])[0]
-        res["iban"] = (st, xi[0], pdf) if pdf not in xi or st == "same" else ("open", xi[0], None)
-    return res
+    if xi and vis["ibans"]: res["iban"] = _iban(xi, vis["ibans"], now)
+    return {k: (st, xml["ibans"] and xi[0] if k == "iban" else xml[k], pdf) for k, (st, pdf) in res.items()}
