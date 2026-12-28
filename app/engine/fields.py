@@ -187,6 +187,7 @@ def amounts(lines, f):
     net_c, gross_c, taxes, tot_vat = [], [], [], []
     tabular = less = False
     deposit = bool(re.search(r"anzahlungsrechnung|abschlagsrechnung|teilrechnung|deposit invoice|prepayment invoice", "\n".join(lines), re.I))
+    f["deposit"] = deposit
     for n, l in enumerate(lines):
         low = l.lower()
         am = [money(x) for x in re.findall(AMT, l)]
@@ -270,8 +271,10 @@ def line_items(lines):
         elif re.fullmatch(r"-?\d+(?:[.,]\d{1,5})?", t): out.add(Decimal(t.replace(",", ".")))
         else: out.add(money(t) if re.search(r"[.,]\d{2}$", t) else Decimal(re.sub(r"[.,](?=\d{3})", "", t).replace(",", ".")))
         return out
-    rows = []
-    for l in lines:
+    rows, first, block = [], None, []
+    for n, l in enumerate(lines):
+        am = [money(x) for x in re.findall(AMT, l)]
+        if first is not None and am: block.append((n, l, am[-1]))
         if re.search(r"%|\b(?:ust|mwst|vat|netto|brutto|summe|gesamt|total|subtotal|skonto|iban|zahlbar|übertrag)\b", l, re.I): continue
         x = list(num.finditer(re.sub(r"[€£$]\s?", lambda m: " " * len(m[0]), l)))
         if len(x) < 3 or not re.search(r"[A-Za-zÄÖÜäöü]{3}", l): continue
@@ -284,7 +287,8 @@ def line_items(lines):
             for i in range(j - 1, -1, -1):
                 if any(q * p != 0 and near_eq(q * p, total) for q in vals(x[i][0]) for p in vals(x[j][0])): hit = (len(x) - i, len(x) - j); break
             if hit: break
-        rows.append({"desc": re.sub(r"\s{2,}", " ", l).strip()[:60], "x": x, "total": total, "hit": hit, "end": x[-1].end()})
+        if first is None: first = n; block = [(n, l, total)]
+        rows.append({"n": n, "desc": re.sub(r"\s{2,}", " ", l).strip()[:60], "x": x, "total": total, "hit": hit, "end": x[-1].end()})
     good = [r for r in rows if r["hit"]]
     bad = []
     if good:
@@ -298,4 +302,10 @@ def line_items(lines):
                 near_col = lambda k, tok: any(abs(g["x"][-k].end() - tok.end()) <= 4 for g in ref)
                 if near_col(1, r["x"][-1]) and near_col(shape[1], pr) and near_col(shape[0], q) and re.search(r"[.,]\d{2}$", pr[0]):
                     bad.append({"desc": r["desc"], "qs": sorted(vals(q[0])), "price": min(vals(pr[0]), key=abs), "total": r["total"]})
-    return {"rows": len(rows), "ok": len(good), "bad": bad, "sum": sum((r["total"] for r in good), Decimal(0)) if good and len(good) == len(rows) else None}
+    # amounts between the first item and the totals that are not recalculated rows (flat fees, discounts, carry-overs)
+    own, extra = {r["n"] for r in rows}, []
+    for n, l, v in block:
+        if n in own: continue
+        if R_NET.search(l) or R_GROSS.search(l) or R_VAT.search(l) and not re.search(r"rabatt|nachlass|discount", l, re.I): break
+        extra.append(-abs(v) if re.search(r"rabatt|nachlass|abz[üu]g|discount|gutschrift|less\b|-\s?[\d.,]+\s*(?:€|EUR)?\s*$", l, re.I) else v)
+    return {"rows": len(rows), "ok": len(good), "bad": bad, "extra": extra, "sum": sum((r["total"] for r in good), Decimal(0)) if good and len(good) == len(rows) else None}

@@ -15,10 +15,10 @@
  <div class="card out" data-out aria-live="polite">{{ caller() }}</div>
 </div>
 {% endmacro %}
-{% macro pricing(t, lang) %}
+{% macro pricing(t, lang, home='') %}
 {% set de = lang == 'de' %}
 <div class="plans">
- <div class="card plan"><h3>{{ 'Kostenlos' if de else 'Free' }}</h3><p class="price">0 €</p><ul><li>{{ '5 Rechnungen pro Tag' if de else '5 invoices a day' }}</li><li>{{ 'Alle Prüfungen, auch E-Rechnung' if de else 'All checks, including e-invoices' }}</li><li>{{ 'Prüfliste als CSV' if de else 'Review list as CSV' }}</li><li>{{ 'Ohne Konto' if de else 'No account' }}</li></ul><a class="btn ghost" href="#{{ 'pruefen' if de else 'check' }}">{{ 'Jetzt prüfen' if de else 'Check now' }}</a></div>
+ <div class="card plan"><h3>{{ 'Kostenlos' if de else 'Free' }}</h3><p class="price">0 €</p><ul><li>{{ '5 Rechnungen pro Tag' if de else '5 invoices a day' }}</li><li>{{ 'Derselbe Prüfumfang, auch E-Rechnung' if de else 'The same checks, including e-invoices' }}</li><li>{{ 'Prüfliste als CSV' if de else 'Review list as CSV' }}</li><li>{{ 'Ohne Konto' if de else 'No account' }}</li></ul><a class="btn ghost" href="{{ home }}#{{ 'pruefen' if de else 'check' }}">{{ 'Jetzt prüfen' if de else 'Check now' }}</a></div>
  {% for id, name, price, items in ([
    ('starter', 'Starter', 29, ['1.000 Prüfungen im Monat', 'Viele Dateien auf einmal', 'IBAN-Stammdaten und Freigabegrenze', 'Buchungsstapel im DATEV-Format', 'API-Zugang'] if de else ['1,000 checks a month', 'Many files at once', 'Supplier IBAN list and approval limit', 'Posting batch in DATEV format', 'API access']),
    ('kanzlei', 'Kanzlei' if de else 'Bureau', 99, ['5.000 Prüfungen im Monat', 'Eigene Regeln je Mandant', 'Alles aus Starter', 'Weniger als 2 Cent pro Prüfung'] if de else ['5,000 checks a month', 'Separate rules for each client', 'Everything in Starter', 'Less than 2 cents per check'])]) %}

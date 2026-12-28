@@ -106,3 +106,53 @@ def test_test_header(c):
     for i in range(7): assert c.post("/api/check", json={"text": GOOD}, headers={**ip(5), "x-bs-test": main.TEST}).status_code == 200
 
 def test_stats_private(c): assert c.get("/stats").status_code == 404 and c.get("/stats", headers={"authorization": "Bearer stat"}).status_code == 200
+
+def rep(text, sem=None, **kw):
+    import asyncio
+    from app.engine import check
+    return asyncio.run(check.check(text, lang="de", use_model=False, **kw)) if sem is None else None
+
+LINES = "Test GmbH\nWeg 1, 10115 Berlin\nUSt-IdNr. DE999999995\n\nHuber GmbH\nDorfstr. 2, 94032 Passau\n\nRechnungsnummer: T-1\nRechnungsdatum: 12.11.2026\nLeistungsdatum: 10.11.2026\n\nPos  Bezeichnung      Menge  Einzelpreis   Gesamt\n1    Beratung            4      100,00     400,00\n{x}\nNetto                                   {n}\nzzgl. 19 % USt                          {t}\nGesamtbetrag                            {g}\n"
+def item(r): return next(x for x in r["findings"] if x["key"] == "items")["status"]
+def test_subtotal_mismatch():
+    assert item(rep(LINES.format(x="", n="500,00", t="95,00", g="595,00"))) == "fail"
+    assert item(rep(LINES.format(x="", n="400,00", t="76,00", g="476,00"))) == "ok"
+    assert item(rep(LINES.format(x="     Anfahrt pauschal                    100,00", n="500,00", t="95,00", g="595,00"))) == "ok"
+    assert item(rep(LINES.format(x="     Rabatt                               50,00", n="350,00", t="66,50", g="416,50"))) == "ok"
+    assert item(rep(LINES.format(x="     Anfahrt pauschal                     30,00", n="500,00", t="95,00", g="595,00"))) == "info"
+
+def regimes(monkeypatch, text, case, **nouls):
+    import asyncio
+    from app.engine import check
+    async def ask(t, q): return {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else case, "confidence": .99, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": nouls.get(k, .02 if k in ("bank_change", "holder_differs") else .98)} for k in q}
+    monkeypatch.setattr(semantic, "ask", ask); return {x["key"]: x["status"] for x in asyncio.run(check.check(text, lang="de"))["findings"]}
+def test_regimes(monkeypatch):
+    ku = "Anna Kern, Ring 1, 10115 Berlin\nSteuernummer 12/345/67890\nHuber GmbH, Dorfstr. 2, 94032 Passau\nRechnung\nRechnungsdatum: 12.11.2026\nLogo-Entwurf, 3 Varianten     800,00 EUR\nGesamtbetrag     800,00 EUR\nGemäß § 19 UStG wird keine Umsatzsteuer berechnet.\n"
+    k = regimes(monkeypatch, ku, "small_business", number=.02, service_date=.02); assert k["number"] == "info" and k["service"] == "info", k
+    k = regimes(monkeypatch, ku.replace("800", "1.800").replace("Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", ""), "no_reason", number=.02, service_date=.02); assert k["number"] == "fail" and k["service"] == "fail"
+    rc = ku.replace("800,00", "200,00").replace("Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", "Steuerschuldnerschaft des Leistungsempfängers")
+    k = regimes(monkeypatch, rc, "reverse_charge", recipient_id=.02); assert k["recipient"] == "fail", k
+    k = regimes(monkeypatch, LINES.format(x="", n="400,00", t="76,00", g="476,00").replace("4      100,00     400,00", "1      100,00     100,00").replace("400,00", "100,00").replace("76,00", "19,00").replace("419,00", "119,00"), "taxed", recipient_id=.02); assert k["recipient"] == "info", k
+
+def test_uploads_stay_in_memory(c, monkeypatch):
+    import tempfile
+    def no(*a, **k): raise AssertionError("temporary file on disk")
+    monkeypatch.setattr(tempfile, "TemporaryFile", no); monkeypatch.setattr(tempfile, "_TemporaryFileArgs", None, raising=False)
+    r = c.post("/api/check", files={"file": ("a.txt", (GOOD + "\n" * 3000000).encode())}, headers=ip(11)); assert r.status_code == 200, r.text
+
+def test_retention(c):
+    store.bump("f:old", "2026-01-01", 5); from datetime import datetime, timezone
+    with TestClient(main.app, headers=UA): time.sleep(.3)
+    assert not store.run("SELECT 1 FROM rate WHERE day='2026-01-01'", one=True)
+
+def test_locked_and_long_pdf(c):
+    from pypdf import PdfWriter
+    def mk(n, pw=None):
+        w = PdfWriter(); [w.add_blank_page(300, 300) for _ in range(n)]
+        if pw: w.encrypt(pw)
+        b = io.BytesIO(); w.write(b); return b.getvalue()
+    for d, code in ((mk(1, "x"), "pdf_locked"), (mk(51), "pages")): assert c.post("/api/check", files={"file": ("a.pdf", d)}, headers=ip(12)).json()["error"]["code"] == code
+
+def test_csv_empty(): assert "'" not in exports.review_csv([{"name": "a.pdf", "verdict": "clean", "fields": {}}], "de").decode()
+def test_app_cta(c):
+    assert 'href="/de#pruefen"' in c.get("/de/app").text and 'href="/#check"' in c.get("/app").text

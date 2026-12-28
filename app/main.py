@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.formparsers import MultiPartParser
 from . import billing, exports, store
 from .content import PAGES, UI, SAMPLES
 from .engine import check as engine, docs, semantic
@@ -19,13 +20,14 @@ STATS = os.environ.get("STATS_TOKEN", "")
 FREE_PER_DAY, SAMPLE_PER_DAY, FREE_GLOBAL = 5, 40, 3000
 VER = hashlib.sha256(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js"))).hexdigest()[:10]
 MAX_BODY = 12 * 1024 * 1024
+MultiPartParser.spool_max_size = MAX_BODY + 1024 * 1024  # uploads never roll over to a temporary file on disk
 BOT = re.compile(r"bot|crawl|spider|slurp|preview|headless|curl|wget|python|monitor|uptime|scan|facebookexternal|lighthouse", re.I)
 _checks = asyncio.Semaphore(8)
 
 
 @asynccontextmanager
 async def life(app):
-    await asyncio.to_thread(store.init); t = asyncio.create_task(reconcile()); yield; t.cancel()
+    await asyncio.to_thread(store.init); ts = [asyncio.create_task(reconcile()), asyncio.create_task(expire())]; yield; [t.cancel() for t in ts]
 
 
 app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
@@ -46,6 +48,14 @@ async def reconcile():
                     r = await billing.finish(s["id"])
                     if r and r[2]: await ev("paid", r[1], r[3])
         except Exception: pass
+
+
+async def expire():
+    """Delete the daily address hashes of earlier days: at start and then every hour, independent of traffic."""
+    while True:
+        try: await asyncio.to_thread(store.purge_rate, datetime.fromtimestamp(time.time() - 86400, timezone.utc).strftime("%Y-%m-%d"))
+        except Exception as e: print(json.dumps({"event": "expire_error", "type": type(e).__name__}), flush=True)
+        await asyncio.sleep(3600)
 
 
 def day(): return datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -118,7 +128,7 @@ for _n, _p in PAGES.items():
 
 # ---------------------------------------------------------------- checks
 MSG = {"too_big": ("Die Datei ist größer als 8 MB.", "The file is larger than 8 MB."), "empty": ("Bitte eine Rechnung hochladen oder Text einfügen.", "Please upload an invoice or paste its text."), "timeout": ("Die Datei konnte nicht rechtzeitig gelesen werden. Bitte als PDF mit Textebene oder als Text versuchen.", "The file could not be read in time. Please try a PDF with a text layer or paste the text."),
-       "pdf_broken": ("Dieses PDF ist beschädigt und lässt sich nicht öffnen.", "This PDF is damaged and cannot be opened."), "pdf_locked": ("Dieses PDF ist passwortgeschützt. Bitte ohne Kennwort speichern.", "This PDF is password protected. Please save it without a password."),
+       "pdf_broken": ("Dieses PDF ist beschädigt und lässt sich nicht öffnen.", "This PDF is damaged and cannot be opened."), "pages": ("Das PDF hat mehr als 50 Seiten. Bitte nur die Rechnung ohne Anlagen hochladen.", "The PDF has more than 50 pages. Please upload the invoice without its attachments."), "pdf_locked": ("Dieses PDF ist passwortgeschützt. Bitte ohne Kennwort speichern.", "This PDF is password protected. Please save it without a password."),
        "no_text": ("Auf dem Beleg war kein lesbarer Text. Bitte schärfer scannen (300 dpi) oder den Text einfügen.", "No readable text on the document. Please scan it more sharply (300 dpi) or paste the text."), "unreadable": ("Das Bild lässt sich nicht lesen.", "The image cannot be read."), "xml_unknown": ("Diese XML-Datei ist keine XRechnung, ZUGFeRD- oder Peppol-Rechnung.", "This XML file is not an XRechnung, ZUGFeRD or Peppol invoice."),
        "type": ("Dateityp nicht unterstützt. Möglich sind PDF, XML, JPG, PNG, WebP, TXT und JSON.", "Unsupported file type. PDF, XML, JPG, PNG, WebP, TXT and JSON work."), "short": ("Das ist zu wenig Text für eine Rechnung.", "That is too little text for an invoice."), "json": ("Das JSON ist ungültig.", "The JSON is invalid."),
        "free_limit": ("Ihre 5 kostenlosen Prüfungen für heute sind verbraucht. Mit BelegSieb Starter prüfen Sie 1.000 Rechnungen im Monat für 29 € netto.", "You have used today's 5 free checks. BelegSieb Starter covers 1,000 invoices a month for €29 net."), "sample_limit": ("Genug Beispiele für heute. Laden Sie eine eigene Rechnung hoch.", "That is enough samples for today. Upload an invoice of your own."),
@@ -161,8 +171,8 @@ async def run_check(body, lang, files=None):
         if isinstance(j, dict) and (j.get("text") or j.get("source_text") or j.get("ocr_text")): data = str(j.get("text") or j.get("source_text") or j.get("ocr_text")).encode(); ext = ext or j.get("captured") or j.get("fields")
     d = await docs.load(name, data)
     if len(re.sub(r"\s", "", d["text"])) < 40 and not d["xml"]: raise docs.DocError("short")
-    d["text"] = d["text"][:200000]
-    r = await engine.check(d["text"], d["xml"], d["kind"], d["ocr"], lang, prof, ext)
+    if len(d["text"]) > 200000: d["text"], d["gap"] = d["text"][:200000], d.get("gap") or "long"
+    r = await engine.check(d["text"], d["xml"], d["kind"], d["ocr"], lang, prof, ext, gap=d.get("gap"))
     r["name"] = name or None
     return r
 
@@ -212,7 +222,6 @@ async def api_check(req: Request):
             await ev("limit", "", internal); return err("free_limit", lang, 429)
         if await asyncio.to_thread(store.bump, "global", d, FREE_GLOBAL) is None: await asyncio.to_thread(store.unbump, "f:" + v, d); return err("busy", lang, 503)
         undo = lambda: store.unbump("f:" + v, d)
-    if secrets.randbelow(50) == 0: await asyncio.to_thread(store.purge_rate, datetime.fromtimestamp(time.time() - 86400, timezone.utc).strftime("%Y-%m-%d"))
     try:
         async with _checks: r = await asyncio.wait_for(run_check(body, lang, data), 110)
     except docs.DocError as e:

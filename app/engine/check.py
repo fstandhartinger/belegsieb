@@ -35,12 +35,12 @@ def _merge_xml(x, vis):
     f["vat_ids"] = ids
     ln = [l for l in x["lines"] if None not in (l["qty"], l["price"], l["total"])]
     bad = [{"desc": l["desc"] or "", "qs": [l["qty"]], "price": l["price"], "total": l["total"]} for l in ln if abs(rules.q(l["qty"] * l["price"]) - l["total"]) > Decimal("0.02")]
-    f["items"] = {"rows": len(ln), "ok": len(ln) - len(bad), "bad": bad, "sum": sum((l["total"] for l in ln), Decimal(0)) if ln and not bad else None}
+    f["items"] = {"rows": len(ln), "ok": len(ln) - len(bad), "bad": bad, "extra": [Decimal(x["adj"])] if x.get("adj") else [], "sum": sum((l["total"] for l in ln), Decimal(0)) if ln and not bad and len(ln) == x.get("n_lines", len(ln)) else None}
     x["_hybrid"], x["_visible"] = vis is not None, vis
     return f
 
 
-async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=None, extracted=None, use_model=True):
+async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=None, extracted=None, use_model=True, gap=None):
     ext = captured(extracted)
     if xml:
         vis = fields.extract(text) if kind == "zugferd" and len(text.strip()) > 60 else None
@@ -50,7 +50,7 @@ async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=No
     labels = {k: rules.LAB["f_" + k][1] + " / " + rules.LAB["f_" + k][0] for k, _ in ext}
     unsure = [] if xml else [k for k, miss in (("number", not f["number"]), ("tax_id", not f["tax_no"] and not any(not c for _, _, c in f["vat_ids"])), ("date", not f["date"] and not f["bad_date"])) if miss]
     sem = await semantic.judge(body, [(labels[k], v) for k, v in ext], unsure) if use_model else {}
-    rep = rules.evaluate(f, sem, lang, profile, xml, ext, body, ocr=ocr)
+    rep = rules.evaluate(f, sem, lang, profile, xml, ext, body, ocr=ocr, gap=gap)
     vat = sum((t["tax"] for t in f["taxes"]), Decimal(0)) if f["taxes"] else f["vat_total"]
     s = lambda v: None if v is None else str(v)
     names = [l.strip() for l in text.splitlines() if l.strip()]

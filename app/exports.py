@@ -16,7 +16,7 @@ def _d(s): return Decimal(str(s))
 def _de(x): return f"{x:.2f}".replace(".", ",")
 def cell(s):
     s = re.sub(r"[\r\n\t]+", " ", str(s if s is not None else ""))
-    return "'" + s if s[:1] in "=+-@" and not re.fullmatch(r"-?[\d.,]+", s) else s
+    return "'" + s if s and s[0] in "=+-@" and not re.fullmatch(r"-?[\d.,]+", s) else s
 def quote(s): return '"' + str(s).replace('"', '""') + '"'
 
 

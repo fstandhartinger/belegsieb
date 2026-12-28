@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 from defusedxml import ElementTree as ET
 
 MAX_BYTES = 8 * 1024 * 1024
-MAX_PAGES, OCR_PAGES = 20, 3
+MAX_PAGES, OCR_PAGES = 50, 5
 _ocr_slot = asyncio.Semaphore(1)
 
 
@@ -18,15 +18,15 @@ def _limits():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-async def _run(args, data, timeout=30, env=None):
+async def _run(args, data, timeout=30, env=None, err=False):
     p = await asyncio.create_subprocess_exec(*args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                                             stderr=asyncio.subprocess.DEVNULL, preexec_fn=_limits,
+                                             stderr=asyncio.subprocess.PIPE if err else asyncio.subprocess.DEVNULL, preexec_fn=_limits,
                                              env={"PATH": os.environ.get("PATH", ""), "LC_ALL": "C.UTF-8", "OMP_THREAD_LIMIT": "1", **(env or {})})
     try:
-        out, _ = await asyncio.wait_for(p.communicate(data), timeout)
+        out, er = await asyncio.wait_for(p.communicate(data), timeout)
     except asyncio.TimeoutError:
         p.kill(); await p.wait(); raise DocError("timeout")
-    return p.returncode, out
+    return (p.returncode, out, er) if err else (p.returncode, out)
 
 
 async def ocr_image(data):
@@ -37,11 +37,15 @@ async def ocr_image(data):
 
 
 async def pdf_text(data):
-    rc, out = await _run(["pdftotext", "-layout", "-nopgbrk", "-l", str(MAX_PAGES), "-", "-"], data, 20)
-    if rc == 1: raise DocError("pdf_broken")
-    if rc == 3: raise DocError("pdf_locked")
+    """-> text of every page"""
+    rc, out, er = await _run(["pdfinfo", "-"], data, 15, err=True)
+    if rc != 0: raise DocError("pdf_locked" if b"password" in er.lower() else "pdf_broken")
+    m = re.search(rb"^Pages:\s+(\d+)", out, re.M)
+    if not m or not int(m[1]): raise DocError("pdf_broken")
+    if int(m[1]) > MAX_PAGES: raise DocError("pages")
+    rc, out = await _run(["pdftotext", "-layout", "-", "-"], data, 20)
     if rc != 0: raise DocError("pdf_broken")
-    return out.decode("utf-8", "replace")
+    return (out.decode("utf-8", "replace").split("\f") + [""] * int(m[1]))[:int(m[1])]
 
 
 async def load(name, data):
@@ -50,19 +54,22 @@ async def load(name, data):
     if not data.strip(): raise DocError("empty")
     head = data[:1024].lstrip(b"\xef\xbb\xbf \r\n\t")
     if b"%PDF-" in data[:1024]:
-        text = await pdf_text(data)
+        pages = await pdf_text(data)
         rc, xml = await _run([sys.executable, "-I", os.path.join(os.path.dirname(__file__), "pdfxml.py")], data, 15)
         fields = parse_xml(xml) if rc == 0 and xml.strip() else None
-        ocr = False
-        if len(re.sub(r"\s", "", text)) < 60:
-            ocr, parts = True, []
-            for page in range(1, OCR_PAGES + 1):
-                rc, png = await _run(["pdftoppm", "-r", "200", "-gray", "-png", "-f", str(page), "-l", str(page), "-scale-to", "2400", "-"], data, 20)
-                if rc != 0 or not png: break
-                parts.append(await ocr_image(png))
-            text = "\n".join(parts)
-        if len(re.sub(r"\s", "", text)) < 30 and not fields: raise DocError("no_text")
-        return {"text": text, "xml": fields, "kind": "zugferd" if fields else "pdf", "ocr": ocr}
+        size = lambda t: len(re.sub(r"\s", "", t))
+        empty = [n for n, t in enumerate(pages) if size(t) < 40]
+        ocr, gap = False, None
+        for n in empty[:OCR_PAGES]:
+            rc, png = await _run(["pdftoppm", "-r", "200", "-gray", "-png", "-f", str(n + 1), "-l", str(n + 1), "-scale-to", "2400", "-"], data, 20)
+            if rc != 0 or not png: gap = "pages"; continue
+            if len(png) < 20000 and len(empty) < len(pages): continue  # blank page
+            t = await ocr_image(png)
+            if size(t) > size(pages[n]): pages[n] = t; ocr = True
+        if len(empty) > OCR_PAGES: gap = "pages"
+        text = "\n".join(pages)
+        if size(text) < 30 and not fields: raise DocError("no_text")
+        return {"text": text, "xml": fields, "kind": "zugferd" if fields else "pdf", "ocr": ocr, "gap": gap}
     if head[:4] in (b"\x89PNG", b"RIFF") or head[:3] == b"\xff\xd8\xff":
         text = await ocr_image(data)
         if len(re.sub(r"\s", "", text)) < 30: raise DocError("no_text")
@@ -153,7 +160,7 @@ def _cii(r):
             "service_to": _d(_t(per, "EndDateTime/DateTimeString")) if per is not None else None,
             "due": _d(_t(se, "SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString")), "currency": _t(se, "InvoiceCurrencyCode"),
             "ibans": [p[0] for p in pay if p[0]], "holder": next((p[1] for p in pay if p[1]), None),
-            "net": _n(_t(tot, "TaxBasisTotalAmount")), "vat": _n(_t(tot, "TaxTotalAmount")), "gross": _n(_t(tot, "GrandTotalAmount")),
+            "adj": (_n(_t(tot, "ChargeTotalAmount")) or 0) - (_n(_t(tot, "AllowanceTotalAmount")) or 0), "n_lines": len(_all(tr, "IncludedSupplyChainTradeLineItem")), "net": _n(_t(tot, "TaxBasisTotalAmount")), "vat": _n(_t(tot, "TaxTotalAmount")), "gross": _n(_t(tot, "GrandTotalAmount")),
             "payable": _n(_t(tot, "DuePayableAmount")),
             "taxes": [{"rate": _n(_t(x, "RateApplicablePercent")), "base": _n(_t(x, "BasisAmount")), "tax": _n(_t(x, "CalculatedAmount")),
                        "cat": _t(x, "CategoryCode"), "reason": _t(x, "ExemptionReason")} for x in _all(se, "ApplicableTradeTax")], "lines": lines}
@@ -188,7 +195,7 @@ def _ubl(r, name):
             "seller": party("AccountingSupplierParty"), "buyer": party("AccountingCustomerParty"),
             "service_date": _d(_t(r, "Delivery/ActualDeliveryDate")), "service_from": _d(_t(r, "InvoicePeriod/StartDate")), "service_to": _d(_t(r, "InvoicePeriod/EndDate")),
             "due": _d(_t(r, "DueDate")), "currency": _t(r, "DocumentCurrencyCode"), "ibans": [p[0] for p in pay if p[0]], "holder": next((p[1] for p in pay if p[1]), None),
-            "net": _n(_t(tot, "TaxExclusiveAmount")), "vat": tax_total, "gross": _n(_t(tot, "TaxInclusiveAmount")), "payable": _n(_t(tot, "PayableAmount")), "taxes": taxes, "lines": lines}
+            "adj": (_n(_t(tot, "ChargeTotalAmount")) or 0) - (_n(_t(tot, "AllowanceTotalAmount")) or 0), "n_lines": len(lines), "net": _n(_t(tot, "TaxExclusiveAmount")), "vat": tax_total, "gross": _n(_t(tot, "TaxInclusiveAmount")), "payable": _n(_t(tot, "PayableAmount")), "taxes": taxes, "lines": lines}
 
 
 def xml_as_text(f):

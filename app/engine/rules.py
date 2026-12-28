@@ -29,7 +29,7 @@ def fd(d, lang): return d.strftime("%d.%m.%Y") if lang == "de" else f"{d.day} {d
 def norm(s): return re.sub(r"[^a-z0-9]", "", (s or "").lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss"))
 
 
-LAB = {"doc": ("Belegart", "Document type"), "supplier": ("Lieferant: Name und Anschrift", "Supplier name and address"), "recipient": ("Rechnungsempfänger: Name und Anschrift", "Recipient name and address"),
+LAB = {"gap": ("Vollständigkeit", "Completeness"), "doc": ("Belegart", "Document type"), "supplier": ("Lieferant: Name und Anschrift", "Supplier name and address"), "recipient": ("Rechnungsempfänger: Name und Anschrift", "Recipient name and address"),
        "tax_id": ("Steuernummer / USt-IdNr.", "VAT ID / tax number"), "number": ("Rechnungsnummer", "Invoice number"), "date": ("Rechnungsdatum", "Invoice date"), "service": ("Leistungsdatum / Zeitraum", "Date of supply / period"),
        "goods": ("Leistungsbeschreibung", "Description of goods / services"), "items": ("Positionen", "Line items"), "rate": ("Steuersatz", "VAT rate"), "vat": ("Umsatzsteuerbetrag", "VAT amount"), "gross": ("Netto + USt = Brutto", "Net + VAT = gross"),
        "vat_case": ("Steuerliche Behandlung", "VAT treatment"), "iban": ("IBAN", "IBAN"), "iban_known": ("IBAN gegen Stammdaten", "IBAN against master data"), "bank_change": ("Hinweis auf geänderte Bankdaten", "Notice of changed bank details"),
@@ -54,22 +54,27 @@ class Report:
                           "action": act[self.i] if act else None, "ask": sup[self.i] if sup else None})
 
 
-def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=None, today=None, ocr=False):
+def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=None, today=None, ocr=False, gap=None):
     profile, today, i = profile or {}, today or date.today(), 0 if lang == "de" else 1
     own_ids = [v for v, _, c in f["vat_ids"] if not c]
     lands = {v[:2] for v in own_ids} or ({"DE"} if f["tax_no"] else {x[:2] for x in f["ibans"]})
     regime = "DE" if "DE" in lands and not (lands - {"DE"}) or not lands and lang == "de" else "EU"
     R, cur = Report(lang, regime), f["currency"] or "EUR"
     m = lambda x: fmt(x, lang, cur)
-    small = regime == "DE" and f["gross"] is not None and abs(f["gross"]) <= 250
     P = lambda k: sem.get(k, {}).get("p")
+    vc = sem.get("vat_case") or {}
+    case = vc.get("choice") if (vc.get("p") or 0) >= .5 else None
+    kein = regime == "DE" and (f.get("says_19") or case == "small_business") and not f["taxes"]  # § 34a UStDV: own, shorter list
+    # § 33 UStDV does not apply to reverse charge, intra-Community supplies and distance sales
+    small = regime == "DE" and f["gross"] is not None and abs(f["gross"]) <= 250 and not f.get("says_13b") and case not in ("reverse_charge", "intra_eu_or_export")
+    KU = ("Bei Rechnungen von Kleinunternehmern nicht vorgeschrieben (§ 34a UStDV).", "Not required on invoices of small businesses (§ 34a UStDV).")
     offline = not any(k in sem for k in ("supplier_id", "service_date", "doc_type"))
 
-    def model_row(key, k, ok, bad, unsure, act, sup, relaxed=False, value=None):
+    def model_row(key, k, ok, bad, unsure, act, sup, relaxed=False, value=None, why=("Bei Kleinbetragsrechnungen bis 250 € nicht erforderlich (§ 33 UStDV).", "Not required for small-amount invoices up to €250 (§ 33 UStDV).")):
         p = P(k)
         if p is None: R.add(key, "warn", value, "Die KI-Prüfung war gerade nicht erreichbar. Bitte diesen Punkt selbst ansehen.", "The AI check was not reachable just now. Please look at this point yourself.", "model"); return
         if p >= HI: R.add(key, "ok", value, *ok, "model", p)
-        elif relaxed: R.add(key, "info", value, "Bei Kleinbetragsrechnungen bis 250 € nicht erforderlich (§ 33 UStDV).", "Not required for small-amount invoices up to €250 (§ 33 UStDV).", "model", p)
+        elif relaxed: R.add(key, "info", value, *why, "model", p)
         elif p <= LO: R.add(key, "fail", value, *bad, "model", p, act, sup)
         else: R.add(key, "warn", value, *unsure, "model", p, act, sup)
 
@@ -94,6 +99,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     else: R.add("tax_id", "fail", None, "Weder Steuernummer noch USt-IdNr. gefunden.", "No VAT ID or tax number found.", act=("Berichtigte Rechnung anfordern.", "Request a corrected invoice."), sup=("Ihre Steuernummer oder USt-IdNr.", "your VAT ID or tax number"))
     if f["number"]: R.add("number", "ok", f["number"], "Gefunden.", "Found.")
     elif small: R.add("number", "info", None, "Bei Kleinbetragsrechnungen bis 250 € nicht erforderlich (§ 33 UStDV).", "Not required for small-amount invoices up to €250 (§ 33 UStDV).")
+    elif kein: R.add("number", "info", None, *KU)
     elif (P("number") or 0) >= HI: R.add("number", "ok", None, "Vorhanden.", "Present.", "model", P("number"))
     elif P("number") is not None and P("number") > LO: R.add("number", "warn", None, "Rechnungsnummer nicht eindeutig erkennbar.", "Invoice number not clearly recognisable.", "model", P("number"), ("Auf dem Beleg nachsehen.", "Look at the document."))
     else: R.add("number", "fail", None, "Keine Rechnungsnummer gefunden.", "No invoice number found.", act=("Berichtigte Rechnung anfordern.", "Request a corrected invoice."), sup=("eine fortlaufende Rechnungsnummer", "a sequential invoice number"))
@@ -108,7 +114,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     if sv and f["date"] and sv > f["date"] + timedelta(days=62): R.add("service", "warn", svv, "Die Leistung liegt deutlich nach dem Rechnungsdatum. Vorauszahlung oder Tippfehler?", "The supply is dated well after the invoice. Prepayment or typo?", "both" if ps is not None else "rule", ps, ("Leistungsdatum klären.", "Clarify the date of supply."))
     elif svv and (ps is None or ps > LO): R.add("service", "ok", svv, "Leistungsdatum oder Zeitraum ist angegeben.", "Date or period of supply is stated.", "both" if ps is not None else "rule", ps)
     else: model_row("service", "service_date", ("Leistungsdatum oder Zeitraum ist angegeben.", "Date or period of supply is stated."), ("Kein Leistungsdatum und kein Leistungszeitraum angegeben.", "No date or period of supply is stated."),
-                    ("Unklar, ob ein Leistungsdatum angegeben ist.", "Unclear whether a date of supply is stated."), ("Fehlende Angabe ergänzen lassen. Es ist Pflicht, auch wenn es dem Rechnungsdatum entspricht.", "Have it added. It is mandatory even if it equals the invoice date."), ("das Leistungsdatum oder den Leistungszeitraum", "the date or period of supply"), small, svv)
+                    ("Unklar, ob ein Leistungsdatum angegeben ist.", "Unclear whether a date of supply is stated."), ("Fehlende Angabe ergänzen lassen. Es ist Pflicht, auch wenn es dem Rechnungsdatum entspricht.", "Have it added. It is mandatory even if it equals the invoice date."), ("das Leistungsdatum oder den Leistungszeitraum", "the date or period of supply"), small or kein, svv, **({"why": KU} if kein else {}))
     model_row("goods", "goods", ("Art und Umfang der Leistung sind konkret beschrieben.", "Type and scope of the supply are described concretely."), ("Die Leistung ist zu allgemein beschrieben.", "The description of the supply is too generic."),
               ("Die Leistungsbeschreibung ist recht knapp.", "The description of the supply is rather thin."), ("Genauere Beschreibung mit Menge oder Umfang anfordern.", "Ask for a description with quantity or scope."), ("eine konkrete Leistungsbeschreibung mit Menge oder Umfang", "a concrete description with quantity or scope"))
     # ---- arithmetic
@@ -117,9 +123,13 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
         b = it["bad"][0]; exp = min((q(x * b["price"]) for x in b["qs"]), key=lambda v: abs(v - b["total"]))
         R.add("items", "fail", b["desc"], f"Menge × Einzelpreis ergibt {m(exp)}, ausgewiesen sind {m(b['total'])}.", f"Quantity × unit price is {m(exp)}, but {m(b['total'])} is shown.", act=("Position klären, Differenz " + m(abs(exp - b["total"])) + ".", "Clarify the line, difference " + m(abs(exp - b["total"])) + "."), sup=(f"eine Korrektur der Position „{b['desc'][:40]}“ (Menge × Einzelpreis stimmt nicht)", f"a correction of the line “{b['desc'][:40]}” (quantity × unit price does not match)"))
     elif it and it["ok"] and it["sum"] is not None and f["net"] is not None:
-        okk = abs(it["sum"] - f["net"]) <= Decimal("0.02") * max(1, it["ok"])
-        if not okk: R.add("items", "ok", None, f"{it['ok']} Positionen nachgerechnet.", f"{it['ok']} line items recalculated.")
-        else: R.add("items", "ok", m(it["sum"]), f"{it['ok']} Positionen nachgerechnet, Summe stimmt mit dem Netto überein.", f"{it['ok']} line items recalculated, their sum matches the net amount.")
+        diff, tol, ex = f["net"] - it["sum"], Decimal("0.02") * max(1, it["ok"]), it.get("extra") or []
+        fits = abs(diff) <= tol or f["gross"] is not None and abs(it["sum"] - f["gross"]) <= tol
+        cover = bool(ex) and (abs(sum(ex) - diff) <= tol or f["gross"] is not None and abs(it["sum"] + sum(ex) - f["gross"]) <= tol)
+        n = it["ok"]
+        if fits or cover: R.add("items", "ok", m(it["sum"] + (0 if fits else sum(ex))), f"{n} Positionen nachgerechnet, Summe stimmt.", f"{n} line items recalculated, the sum is correct.")
+        elif ex or f.get("deposit"): R.add("items", "info", m(it["sum"]), f"{n} Positionen einzeln nachgerechnet. Die Zwischensumme enthält weitere Posten und wurde nicht abgeglichen.", f"{n} line items recalculated one by one. The subtotal contains further entries and was not reconciled.")
+        else: R.add("items", "fail", m(it["sum"]), f"Die Positionen ergeben {m(it['sum'])}, als Netto stehen {m(f['net'])} auf der Rechnung. Differenz {m(abs(diff))}.", f"The line items add up to {m(it['sum'])}, but the invoice shows {m(f['net'])} net. Difference {m(abs(diff))}.", act=("Fehlende oder doppelte Position klären.", "Clarify the missing or duplicate line."), sup=(f"eine Zwischensumme, die zu den Positionen passt (Summe der Positionen {m(it['sum'])}, ausgewiesen {m(f['net'])})", f"a subtotal that matches the line items (items {m(it['sum'])}, shown {m(f['net'])})"))
     taxes, net, gross, case = [t for t in f["taxes"] if t["tax"] is not None], f["net"], f["gross"], sem.get("vat_case", {}).get("choice")
     totalvat = sum((t["tax"] for t in taxes), Decimal(0)) if taxes else f["vat_total"]
     known_rates = set().union(*(RATES.get(c) or SOFT.get(c, set()) for c in lands)) if lands else RATES["DE"]
@@ -213,6 +223,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     # ---- second check of values captured by another tool
     if extracted: _captured(R, f, sem, extracted, lang, i)
     if d and d["choice"] not in ("invoice", "credit_note") and d["p"] >= .6: R.rows = [r for r in R.rows if r["key"] in ("doc", "iban", "iban_known", "bank_change", "own", "limit") or r["status"] in ("ok", "info") or r["key"].startswith("f_")]
+    if gap: R.add("gap", "warn", None, "Nicht alle Seiten konnten gelesen werden. Das Ergebnis gilt nur für den gelesenen Teil.", "Not every page could be read. The result only covers the part that was read.", act=("Nur die Rechnungsseiten hochladen oder den Rest von Hand prüfen.", "Upload the invoice pages only or check the rest by hand."))
     if ocr:  # a misread digit must not look like a mistake of the supplier
         for r in R.rows:
             if r["status"] in ("fail", "warn") and r["source"] == "rule":
