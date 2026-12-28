@@ -235,3 +235,9 @@ def test_old_address(c, monkeypatch):
     assert c.post("/api/v1/check", json={"text": GOOD}, headers=h, follow_redirects=False).status_code == 401
     assert c.post("/api/check", json={"text": GOOD}, headers={**h, "origin": "https://old.example", **ip(31)}, follow_redirects=False).status_code == 200
     assert c.post("/api/check", json={"text": GOOD}, headers={**h, "origin": "https://evil.example", **ip(32)}).status_code == 403
+
+def test_checkout_limit(c, monkeypatch):
+    from app import billing
+    async def ck(plan, lang, internal): return "https://checkout.stripe.com/x"
+    monkeypatch.setattr(billing, "checkout", ck); go = lambda **h: c.post("/billing/checkout", data={"plan": "starter", "lang": "en", "accept": "1"}, headers={**ip(41), **h}, follow_redirects=False).status_code
+    assert [go() for _ in range(21)] == [303] * 20 + [429] and go(**{"x-bs-test": main.TEST}) == 303

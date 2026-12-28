@@ -267,7 +267,7 @@ async def export(kind: str, req: Request):
 async def checkout(req: Request):
     f = await req.form(); lang = "de" if f.get("lang") == "de" else "en"; plan = f.get("plan")
     if plan not in billing.PLANS or f.get("accept") != "1": return page(req, "problem", lang, 400, msg=UI[lang]["need_accept"])
-    if await asyncio.to_thread(store.bump, "c:" + visitor(req), day(), 20) is None: return page(req, "problem", lang, 429, msg=MSG["busy"][0 if lang == "de" else 1])
+    if await asyncio.to_thread(store.bump, "c:" + visitor(req), day(), 1000 if is_test(req) else 20) is None: return page(req, "problem", lang, 429, msg=MSG["busy"][0 if lang == "de" else 1])
     internal = is_internal(req)
     try: url = await billing.checkout(plan, lang, internal)
     except (billing.StripeError, httpx.HTTPError) as e:
