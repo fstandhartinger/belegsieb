@@ -20,11 +20,17 @@ ROLE = re.compile(r"(?P<net>(?:rechnungs|gesamt|waren)?-?(?:betrag|summe|total|a
                   r"|(?P<gross>rechnungsbetrag|rechnungssumme|gesamtbetrag|gesamtsumme|endbetrag|endsumme|bruttosumme|bruttobetrag|brutto[\s-]*(?:gesamt|total)|(?:gesamt|summe)[\s-]*brutto|total ttc|grand total|invoice total)", re.I)
 TAXNOTE = re.compile(r"\([^()]*(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)[^()]*\)|^[^()]*(?:mwst|ust|vat)\s*\)", re.I)
 # any line that sounds like a total has to be explained by the XML, whatever its exact name is
-SUM = re.compile(r"betrag|summe|gesamt|total|brutto(?!\w*preis)|netto(?!\w*preis)|endpreis|saldo|\bamount|\bsum\b", re.I)
-NOSUM = re.compile(r"zuschl|abschl|abzug|abzgl|nachl|rabatt|skonto|anzahl|teilzahl|bereits|gezahlt|erhalten|zwischensumme|übertrag|subtotal|discount|charge|allowance|prepa|deposit|\bpaid\b|menge|stunden|gewicht|weight|quantity|hours|kapital|(?<!end)(?<!gesamt)preis|unit price|position|steuerbetrag|mwst-?betrag|ust-?betrag|total tax|(?:tax|vat) (?:amount|total)", re.I)
+SUM = re.compile(r"betrag|summe|gesamt|total|brutto(?!\w*preis)|netto(?!\w*preis)|endpreis|saldo|\bamount|\bsum\b|forderung|überweis|\b(?:end|schluss)abrechnung|\bbalance|fällig|lastschrift|\bziehen|einzug|abgebucht|bezahlen|\bnun\b|\bjetzt\b|(?:EUR|€) auf\s*$", re.I)
+NOSUM = re.compile(r"klein|mindest|höchst|grenze|gebühr|zuschl|abschl|abzug|abzgl|nachl|rabatt|skonto|anzahl|teilzahl|bereits|gezahlt|erhalten|zwischensumme|übertrag|subtotal|discount|charge|allowance|prepa|deposit|\bpaid\b|menge|stunden|gewicht|weight|quantity|hours|kapital|(?<!end)(?<!gesamt)preis|unit price|position|steuerbetrag|mwst-?betrag|ust-?betrag|total tax|(?:tax|vat) (?:amount|total)", re.I)
 UNIT = re.compile(r"\s*(?:%|kg\b|g\b|t\b|l\b|m[²³23]?\b|km\b|kwh\b|h\b|std\b|stk\b|st\b|pcs\b)", re.I)
 PAY = re.compile(r"zahl(?:ung|en|bar)|überweis|ausschließlich|\bnur\b|\bneue?\b|geändert|\bpay|remit|transfer|\bonly\b|\bnew\b|changed", re.I)
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}")
+# a line that also speaks about something earlier is read clause by clause
+CLAUSE = re.compile(r";\s|,\s|[()|]|\s[-–]\s|(?<=[.,]\d\d EUR)\s|(?<=[.,]\d\d €)\s|(?<=[.,]\d\d)\s+(?!EUR|€|[\d-])|\s(?=(?:ersetzt|statt|anstelle|replaces|instead)\b)", re.I)
+# "Endpreis nach Rabatt" is a total, "Rabatt" is not; these names must fit the gross amount or the amount due
+AFTER = re.compile(r"\b(?:nach|abzgl\.?|abzüglich|after|less|minus|inkl\.?|incl\.?|einschl\.?)\s+(?:[\wäöüß]+\s+){0,2}?(?:zuschl|abschl|abzug|nachl|rabatt|anzahl|teilzahl|discount|charge|allowance|prepa|deposit)[a-zäöüß]*", re.I)
+FINAL = re.compile(r"forderung|überweis|\b(?:end|schluss)abrechnung|\bbalance|fällig|lastschrift|\bziehen|einzug|abgebucht|bezahlen|\bnun\b|\bjetzt\b|(?:EUR|€) auf\s*$|endpreis|endbetrag|endsumme|saldo|brutto|rechnungsbetrag|zahlbetrag|zu zahlen|jetzt|aktuell|\bneue?r?\b|\bfinal|\bcurrent\b|\bdue\b|payable", re.I)
+PRICE = re.compile(r"(?:einzel|stück|listen|netto|brutto|grund|unit|list)[\s-]*(?:preis|price)", re.I)
 WORD, CUR = re.compile(r"[A-Za-zÄÖÜäöü]{2}"), re.compile(r"EUR|CHF|USD|GBP")
 C = Decimal("0.01")
 
@@ -47,7 +53,7 @@ def _amounts(lines):
         # "Rechnungsbetrag" on one line and its amount alone on the next; columns of names followed by columns of amounts stay unnamed
         if len(row) == 1 and i and not amt[i - 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", l) and not (i + 1 < len(lines) and amt[i + 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", lines[i + 1])): row[0][0] = lines[i - 1]
         for label, v in row:
-            r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append((r[-1].lastgroup if r else "", v, "%" in label, label))
+            r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label))
     return out
 
 
@@ -105,14 +111,14 @@ def _iban(xi, vis, now):
 
 
 def compare(xml, vis, text):
-    lines = [l for l in re.split(r"[\n\r]+|;\s", text) if l.strip()]
+    lines = [c for l in text.splitlines() for c in (CLAUSE.split(l) if PAST.search(l) else re.split(r";\s", l)) if c and c.strip()]
     gone = lambda l: PAST.search(FIXED.sub(" ", l)); now, past = [l for l in lines if not gone(l)], [l for l in lines if gone(l)]
     res, a = {}, _amounts(now); old = [r[1] for r in _amounts(past)]; credit = xml.get("type") in ("381", "384", "389")
     of = lambda *r: [x[1] for x in a if x[0] in r]
     if xml["number"]: res["number"] = _number(xml["number"], vis["number"], now, past)
     net, gross, due = xml["net"], xml["gross"], xml.get("payable")
     # the reading of the whole page only counts when that amount is printed and is not simply another amount of this invoice
-    known = {abs(v) for v in [t.get(k) for t in xml.get("taxes") or [] for k in ("base", "tax")] + [l.get("total") for l in xml.get("lines") or []] + [net, gross, due, xml.get("vat"), xml.get("adj")] if v is not None}
+    known = {abs(v) for v in [t.get(k) for t in xml.get("taxes") or [] for k in ("base", "tax")] + [l.get("total") for l in xml.get("lines") or []] + [net, gross, due, xml.get("vat"), xml.get("adj") or None] if v is not None}
     printed = lambda v: v if v is not None and abs(v) not in known and any(abs(v) == abs(y) for _, y, _, _ in a) else None
     if gross is not None: res["gross"] = _resolve(gross, of("gross"), of(""), old, (), credit, printed(vis["gross"]))
     # an amount due is only compared when the PDF names one
@@ -122,9 +128,11 @@ def compare(xml, vis, text):
         res["net"] = _resolve(net, [v for k, v, pct, _ in a if k == "net" and not pct], of("", "net", "other"), old, bases, credit, printed(vis["net"]))
     # everything the XML can explain; another total in the PDF leaves the match open
     explained = known | {abs(v).quantize(C, ROUND_HALF_UP) for v in [l.get(k) for l in xml.get("lines") or [] for k in ("price", "adj")] + [t["base"] + t["tax"] for t in xml.get("taxes") or [] if t.get("base") is not None and t.get("tax") is not None]
-                         + ([gross - due] if None not in (gross, due) else []) + ([net - xml["adj"]] if net is not None and xml.get("adj") else []) if v is not None} | {Decimal(0)}
+                         + ([gross - due] if None not in (gross, due) else []) + ([net - xml["adj"]] if net is not None and xml.get("adj") else []) if v is not None}
+    final = {abs(x) for x in [gross, due] + [t["base"] + t["tax"] for t in xml.get("taxes") or [] if t.get("base") is not None and t.get("tax") is not None] if x is not None}
     for role, v, pct, label in _amounts([l for l in lines if not OLD.search(l)]):
-        if abs(v) in explained or not SUM.search(label) or NOSUM.search(label): continue
+        if not SUM.search(label) or NOSUM.search(AFTER.sub(" ", label)): continue
+        if abs(v) in (final if FINAL.search(label) and not re.search(r"netto|\bnet\b|\bohne\b|excl|before", label, re.I) else explained): continue
         k = "net" if re.search(r"netto|\bnet\b|\bohne\b|excl|before", label, re.I) else "payable" if role == "due" and "payable" in res else "gross"
         if xml.get(k) is not None and res.get(k, ("same",))[0] in ("same", "seen", None): res[k] = ("open", v)
     xi = [re.sub(r"\s", "", b).upper() for b in xml["ibans"]]

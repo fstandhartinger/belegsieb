@@ -94,6 +94,11 @@ def roles(swap=(), more=(), **xml):
     ("gross", "open", (), ["Endpreis 985,36 EUR"], {}), ("gross", "open", (), ["Summe 985,36 EUR"], {}), ("number", "open", (), ["Korrigierte endgültige Rechnungsnummer: 2026-1191"], {}),
     ("net", "same", ("Nettobetrag 744,00", "Rechnungssumme ohne USt. 744,00"), [], {}), ("net", "diff", ("744,00", "Rechnungssumme ohne USt. 844,00"), [], {}),
     ("gross", "same", ("Rechnungsbetrag 885,36", "Gesamtbetrag einschließlich 19 % Umsatzsteuer 885,36"), [], {}), ("gross", "same", ("Rechnungsbetrag 885,36", "Korrigierter Rechnungsbetrag 885,36 EUR; vorheriger Rechnungsbetrag 985,36"), [], {}),
+    # critic r10: old and new in one line, totals after a discount, totals that equal an unrelated amount
+    ("gross", "open", (), ["Gesamt jetzt 985,36 EUR (vorheriger Rechnungsbetrag 885,36 EUR)"], {}), ("gross", "open", (), ["Vorheriger Rechnungsbetrag 885,36 EUR, aktueller Gesamtbetrag 985,36 EUR"], {}),
+    ("gross", "open", (), ["Vorheriger Rechnungsbetrag 885,36 EUR aktueller Gesamtbetrag 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis nach Rabatt 985,36 EUR"], {}), ("gross", "open", (), ["Saldo nach Anzahlung 985,36 EUR"], {}),
+    ("gross", "open", (), ["Endpreis 744,00 EUR"], {}), ("gross", "open", (), ["Endpreis 0,00 EUR"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 (vorherige Rechnungsnummer 2026-1190)"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 ersetzt 2026-1190"], {}),
+    ("iban", "diff", (), ["Neue IBAN " + B2 + " (vorherige IBAN " + B1 + ")"], {}), ("gross", "same", (), ["Saldo nach Anzahlung 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "same", (), ["Summe 744,00", "Rabatt gesamt 30,00", "Skontobetrag 26,56"], {}),
     # ordinary layouts must not raise an alarm
     ("gross", "same", (), ["Gesamtgewicht 12,50 kg", "Bruttopreis: 14,00", "19 % MwSt auf Versand 1,00", "Zwischensumme 700,00 EUR", "Zahlen Sie bis 05.12.2026 abzgl. 3 % Skonto 858,80 EUR", "Vorheriger Gesamtbetrag 100,00 EUR"], {}),
     ("net", "same", ("Nettobetrag", "Nettobetrag (abzgl. 3 % Skonto 721,68)\nNettobetrag"), [], {}),
@@ -103,3 +108,78 @@ def roles(swap=(), more=(), **xml):
     ("gross", "seen", ("Rechnungsbetrag 885,36 EUR", "Nettobetrag\nUSt\nRechnungsbetrag\n744,00\n141,36\n885,36"), [], {}), ("net", "same", (), ["Netto 19 % 700,00 EUR", "Netto 7 % 44,00 EUR"], {"taxes": [{"base": Decimal("44")}, {"base": Decimal("700")}]}),
 ])
 def test_named_roles(key, want, swap, more, xml): assert roles(swap, more, **xml)[key] == want
+
+CONFLICT = """Bitte überweisen Sie 985,36 EUR
+Zu überweisender Betrag: 985,36 EUR
+Zu zahlender Betrag 985,36 EUR
+Forderungsbetrag 985,36 EUR
+Offene Forderung 985,36 EUR
+Fälliger Betrag 985,36 EUR
+Fällig am 09.12.2026: 985,36 EUR
+Endabrechnung 985,36 EUR
+Gesamtpreis 985,36 EUR
+Gesamt 985,36 €
+Gesamt: € 985,36
+Gesamt EUR 985,36
+SUMME 985,36
+Total 985,36 EUR
+Total amount 985.36 EUR
+Amount payable: EUR 985.36
+Balance 985.36
+Rechnungstotal 985,36
+Rechnungsendbetrag 985,36 EUR
+Rechnungsbetrag inkl. 19 % MwSt.: 985,36 EUR
+Bruttorechnungsbetrag 985,36 EUR
+Gesamtbetrag (brutto) 985,36 EUR
+Endsumme inkl. Versand 985,36 EUR
+Restforderung 985,36 EUR
+Rechnungsbetrag neu 985,36 EUR (alt 885,36 EUR)
+Rechnungsbetrag statt 885,36 EUR nun 985,36 EUR
+Rechnungsbetrag geändert von 885,36 EUR auf 985,36 EUR
+Wir ziehen 985,36 EUR per Lastschrift ein
+Der Betrag von 985,36 EUR wird abgebucht
+Nettosumme 844,00 EUR
+Summe netto 844,00 EUR
+Net total 844.00 EUR
+Zwischensumme netto 844,00 EUR
+Warenwert netto 844,00 EUR
+Honorar gesamt 985,36 EUR"""
+HARMLESS = """Zahlbar bis 09.12.2026 ohne Abzug
+Bei Zahlung bis 02.12.2026 gewähren wir 2 % Skonto: 867,65 EUR
+Skontobetrag 17,71 EUR
+Zahlbetrag bei Skonto 867,65 EUR
+Skontofähiger Betrag 885,36 EUR
+Rabatt gesamt 30,00 EUR
+Gesamtgewicht 12,50 kg
+Gesamtmenge 3,00
+Gesamt Stunden 8,50
+Listenpreis 298,00 EUR
+Einzelpreis netto 248,00 EUR
+Einzelpreis brutto 295,12 EUR
+Stammkapital 25.000,00 EUR
+Mahngebühr bei Verzug 5,00 EUR
+Zwischensumme 744,00 EUR
+Übertrag 744,00 EUR
+Summe Positionen 744,00 EUR
+Summe 744,00 EUR
+Gesamt netto 744,00 EUR
+Steuerpflichtiger Betrag 744,00 EUR
+MwSt 19,00 % 141,36 EUR
+enthaltene Umsatzsteuer 141,36 EUR
+Versandkosten 4,90 EUR
+Mindestbestellwert 50,00 EUR
+Gesamtbetrag 885,36 EUR
+Zu zahlen 885,36 EUR
+Kleinbetragsrechnung bis 250,00 EUR
+Letzte Rechnung 2026-1100 über 612,00 EUR
+Kundennummer 44.120,11
+Mitgliedsbeitrag 2026
+Bereits gezahlt 0,00 EUR
+Anzahlung 0,00 EUR
+Skonto 0,00 EUR
+Rabatt 0,00 EUR
+Umsatzsteuer 7 % 0,00 EUR
+Summe Versand 0,00 EUR"""
+def test_wording_sweep():
+    alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff")]
+    assert [l for l in CONFLICT.splitlines() if not alarm(l)] == [] and [l for l in HARMLESS.splitlines() if alarm(l)] == []
