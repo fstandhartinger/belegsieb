@@ -242,7 +242,7 @@ def test_wording_product():
     assert len(lines) > 1200 and [l for l in lines if not alarm(l)] == []
     fine = [f"{s} {q} 885,36 EUR" for s in STRONG + WEAK for q in ("", "inkl. Versand", "nach Rabatt", "inkl. 19 % MwSt", "inkl. USt")] + [s + " 885,36 EUR" for s in PAYMENT]
     for p, v in (("2", "867,65"), ("3", "858,80"), ("2,5", "863,23"), ("3,00", "858,80")):
-        fine += [x.format(p=p, v=v) for x in ("Bei Zahlung binnen 10 Tagen {p} % Skonto: Zahlbetrag {v} EUR", "Zahlbar bis 05.12.2026 mit {p} % Skonto: {v} EUR", "Bis 05.12.2026 abzgl. {p} % Skonto zu zahlen {v} EUR", "{p} % Skonto bis 05.12.2026\nZahlbetrag {v} EUR",
+        fine += [x.format(p=p, v=v) for x in ("Bei Zahlung binnen 10 Tagen {p} % Skonto: Zahlbetrag {v} EUR", "Zahlbar bis 05.12.2026 mit {p} % Skonto: {v} EUR", "Bis 05.12.2026 abzgl. {p} % Skonto zu zahlen {v} EUR", "{p} % Skonto bis 05.12.2026\nZahlbetrag mit Skonto {v} EUR",
                                               "Zahlbetrag {v} EUR bei {p} % Skonto", "Endpreis nach {p} % Skonto {v} EUR", "Überweisen Sie bis 05.12. unter Abzug von {p} % Skonto {v} EUR")]
     assert [l for l in fine if alarm(l)] == []
 
@@ -312,12 +312,15 @@ def test_wording_more():
 def test_discount_in_the_pdf_is_quoted_only():
     """Wording of a cash discount is free text: never confirmed, never a reason to block."""
     state = lambda *l: roles((), l)
-    for l in (("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR",), ("2 % Skonto auf 744,00 EUR: Abzug 17,71 EUR",), ("Zahlbetrag 867,65 EUR", "2 % Skonto vom Rechnungsbetrag netto"), ("2 % Skonto bei Zahlung innerhalb von 10 Tagen", "Zahlbetrag 870,48 EUR", "Skontobasis: Nettobetrag"),
+    for l in (("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR",), ("2 % Skonto auf 744,00 EUR: Abzug 17,71 EUR",), ("Zahlbetrag 867,65 EUR abzgl. 2 % Skonto vom Rechnungsbetrag netto",), ("Zahlbetrag 870,48 EUR nach Abzug", "2 % Skonto bei Zahlung innerhalb von 10 Tagen", "Skontobasis: Nettobetrag"),
               ("Abzug 10,00 EUR", "Basis netto", "2 % Skonto"), ("Skonto 2 % vom Rechnungsbetrag: 17,71 EUR",), ("2 % Skonto auf den Gesamtbetrag 17,71 EUR",), ("Skontofähiger Betrag 700,00 EUR",), ("Skontobasis", "700,00 EUR", "3 % Skonto"), ("2 % cash discount within 10 days: 867.65 EUR",), ("3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 867,65 EUR",), ("2 % Skonto", "Endbetrag nach Abzug 867,65 EUR")):
         r = state(*l); assert r.pop("terms") == "terms" and not {"open", "diff"} & set(r.values()), (l, r)
     # far outside of what a discount can be: have a look, but no contradiction
     for l in (("2 % Skonto: Zahlbetrag 600,00 EUR",), ("2 % Skonto", "Zahlbetrag 985,36 EUR"), ("2 % Skonto: Abzug 141,36 EUR",), ("10 Tage 2 % Skonto, 30 Tage netto 985,36 EUR",), ("Zahlbetrag 500,00 EUR", "2 % Skonto")):
         r = state(*l); assert "open" in r.values() and "diff" not in r.values(), (l, r)
+    # an amount to pay that differs and is tied to the discount by another line only: have a look
+    for l in (("Zahlbetrag 867,65 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen"), ("2 % Skonto bis 05.12.2026", "Zahlbetrag 867,65 EUR"), ("30 Tage netto", "Zahlbetrag 885,35 EUR", "2 % Skonto bis 05.12.2026"), ("Zahlbetrag 867,65 EUR", "30 Tage netto", "2 % Skonto bis 05.12.2026")):
+        r = state(*l); assert r["payable"] == "open" and "diff" not in r.values(), (l, r)
     # the invoice total itself stays a contradiction, whatever stands below it
     assert "diff" in roles(("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag 867,65 EUR"), ["2 % Skonto bei Zahlung innerhalb von 10 Tagen"]).values()
     assert roles((), ["Rechnungsbetrag 985,36 EUR", "2 % Skonto"])["gross"] == "open" and "terms" not in state("Bitte bis 05.12.2026 zahlen")
@@ -354,10 +357,5 @@ def test_full_payment_words_around_the_amount():
               "Amount due {} without deduction", "Amount payable {} in full", "Zu zahlen {} abzugsfrei", "Zahlbetrag ohne Abzug {}", "Zahlbetrag {} rein netto", "Bitte überweisen Sie {} ohne Abzüge", "Zahlbetrag {} (ohne Skontoabzug)"):
         assert not bad(t.format("885,36 EUR")), t
         for x in ("867,65 EUR", "885,35 EUR", "985,36 EUR"): assert bad(t.format(x)), (t, x)
-    for t in ("Zahlbetrag 867,65 EUR", "Bei Zahlung bis 05.12.2026: 867,65 EUR, 30 Tage netto", "2 % Skonto bis 05.12.2026: 867,65 EUR, danach ohne Abzug", "Zahlbetrag 867,65 EUR mit 2 % Skonto, nach 30 Tagen ohne Abzug", "Bis 05.12.2026 mit 2 % Skonto 867,65 EUR, bis 25.12.2026 ohne Abzug 885,36 EUR", "Abzug 17,71 EUR|30 Tage ohne Abzug"):
+    for t in ("Bei Zahlung bis 05.12.2026: 867,65 EUR, 30 Tage netto", "2 % Skonto bis 05.12.2026: 867,65 EUR, danach ohne Abzug", "Zahlbetrag 867,65 EUR mit 2 % Skonto, nach 30 Tagen ohne Abzug", "Bis 05.12.2026 mit 2 % Skonto 867,65 EUR, bis 25.12.2026 ohne Abzug 885,36 EUR", "Abzug 17,71 EUR|30 Tage ohne Abzug"):
         assert not bad(t), t
-
-def test_reduced_payment_without_the_full_amount():
-    only = lambda t, *more: roles(("Rechnungsbetrag 885,36 EUR", t), more)
-    assert only("Zahlbetrag 867,65 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen")["payable"] == "open" and "open" not in roles((), ["Zahlbetrag 867,65 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen"]).values()
-    assert "open" not in only("Bei Zahlung innerhalb von 7 Tagen mit 2 % Skonto: Zahlbetrag 867,65 EUR").values()
