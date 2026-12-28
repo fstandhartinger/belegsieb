@@ -14,7 +14,7 @@ NUM = re.compile(NAME + r"((?=[A-Za-z\-/_.]{0,12}\d)[A-Za-z0-9][A-Za-z0-9\-/_.]{
 AMOUNT = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)[.,]\d{2}(?![\d]|[.,]\d)")
 INCL = re.compile(r"\b(?:inkl|incl|einschl|including|mit)[a-zäöüß]*\.?[\s\d.,%a-zäöüß]{0,24}?(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)\b\.?", re.I)
 # the last name before an amount decides its role; the first alternative wins, so "Rechnungsbetrag netto" is a net amount
-ROLE = re.compile(r"(?P<net>(?:rechnungs|gesamt|waren)?-?(?:betrag|summe|total|amount)[\s(]*(?:netto\b|net\b|(?:ohne|exkl|excl|zzgl|before)[a-z]*\.?[\s\d.,%]*(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)?)|(?:netto|\bnet\b)[\s-]*(?:rechnungs|gesamt|waren)?(?:betrag|summe|wert|total|amount)?)"
+ROLE = re.compile(r"(?P<net>(?:rechnungs|gesamt|waren|end)?-?(?:betrag|summe|total|amount)[\s(]*(?:netto\b|net\b|(?:ohne|exkl|excl|zzgl|before)[a-z]*\.?[\s\d.,%]*(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)?)|(?:netto|\bnet\b)[\s-]*(?:rechnungs|gesamt|waren)?(?:betrag|summe|wert|total|amount)?)"
                   r"|(?P<other>zuschl|abschl|abzug|nachl|rabatt|skonto|anzahl|teilzahl|bereits|gezahlt|erhalten|zwischensumme|subtotal|discount|charge|allowance|prepa|deposit|\bpaid\b|steuer|\bust\b|mwst|\bvat\b|\btax\b)"
                   r"|(?P<due>zahlbetrag|zu zahlen|restbetrag|offener betrag|total due|amount due|balance due|amount payable)"
                   r"|(?P<gross>rechnungsbetrag|rechnungssumme|gesamtbetrag|gesamtsumme|endbetrag|endsumme|bruttosumme|bruttobetrag|brutto[\s-]*(?:gesamt|total)|(?:gesamt|summe)[\s-]*brutto|total ttc|grand total|invoice total)", re.I)
@@ -36,8 +36,10 @@ PAY = re.compile(r"abweichend|rechnungsbetrag|anweis|abgetreten|zahl(?:ung|en|ba
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}")
 # a line that also speaks about something earlier is read clause by clause
 CLAUSE = re.compile(r";\s|,\s|[()|]|\s[-–]\s|(?<=[.,]\d\d EUR)\s|(?<=[.,]\d\d €)\s|(?<=[.,]\d\d)\s+(?!EUR|€|[\d-])|\s(?=(?:ersetzt|statt|anstelle|replaces|instead)\b)", re.I)
+# names of something to pay; a "netto" beside them does not turn them into the net total
+DUE = re.compile(PAYS + r"|zahlbetrag|zu zahlen|restbetrag|offen|saldo|\bdue\b|payable|abbuch|zahlungsbetrag|zahlsumme|outstanding|to pay", re.I)
 # these names must fit the gross amount or the amount due
-FINAL = re.compile(PAYS + r"|endpreis|endbetrag|endsumme|saldo|brutto|rechnungsbetrag|zahlbetrag|zu zahlen|jetzt|aktuell|\bneue?r?\b|\bfinal|\bcurrent\b|\bdue\b|payable", re.I)
+FINAL = re.compile(DUE.pattern + r"|endpreis|endbetrag|endsumme|brutto|rechnungsbetrag|aktuell|\bneue?r?\b|\bfinal|\bcurrent\b", re.I)
 # "Gesamt nach Rabatt", "Total incl. shipping": a total that something was added to or taken from is a final one
 QUAL = re.compile(r"(?:gesamt|total|summe|betrag|preis|price|\bsum\b)\w*\W+(?:\w+\W+){0,2}?(?:nach|mit|ohne|inkl|incl|einschl|abz|zzgl|zuzügl|after|less|plus|with)", re.I)
 NETT = re.compile(r"netto|\bnet\b|\b(?:ohne|exkl|excl|zzgl|zuzüglich|before|without|plus)[a-z]*\.?\s*(?:der |die |[\d.,]+\s*%\s*)?(?:ust|mwst|umsatz|mehrwert|steuer|vat|tax)", re.I)
@@ -51,7 +53,9 @@ TOTAL = re.compile(r"rechnungs-?(?:betrag|summe|wert)|gesamt|(?:brutto|netto)(?:
 ONBASE = re.compile(r"\(?\b(?:[a-zäöüß]*basis|[a-zäöüß]*grundlage)\b[^\d:=)]*:?\s*(?:(?:rechnungs|gesamt)?-?(?:netto|brutto|rechnungs|gesamt)[a-zäöüß-]*|net|gross)\)?", re.I)
 TERMS = re.compile(r"zahlung|zahlbar|innerhalb|binnen|\btage|within|\bdays", re.I)
 REDUCED = re.compile(r"\b(?:nach|abz\w*|after|less|minus)\b", re.I)
-BASE = re.compile(r"skontobasis|skontofähig|skontierbar|bemessungsgrundlage|\b(?:auf|von|vom|aus|of|on)\b[^\d:=]*$", re.I)
+# what a discount is taken from, never something to pay
+BASIS = re.compile(r"[a-zäöüß]*basis\b|[a-zäöüß]*grundlage\b|skontofähig|skontierbar|skontierfähig|rabattfähig", re.I)
+BASE = re.compile(BASIS.pattern + r"|\b(?:auf|von|vom|aus|of|on)\b[^\d:=]*$", re.I)
 SAVING = re.compile(r"(?:abzug\w*|abzgl\.?|abzüglich|ersparnis|nachlass|minus|less|saving|deduction|skontobetrag|skontoabzug)\W*(?:EUR|€)?\W*$", re.I)
 # "2 % Skonto vom Rechnungsbetrag" asks for no payment
 OFBASE = re.compile(r"\b(?:auf|von|vom|aus|of|on)\s+(?:(?:d[a-z]{2}|the)\s+)?[a-zäöüß-]+", re.I)
@@ -97,7 +101,9 @@ def _amounts(lines):
             if full:       # an earlier "2 % Skonto möglich," on the line does not count
                 near, label = 0, SKONTO.split(FULL.sub(" ", label))[-1]
                 if not SUM.search(label) and not FINAL.search(label): label = "zu zahlen"
+            elif re.match(r"\s*(?:EUR|€)?\s*\(?(?:skonto)?(?:abzug|ersparnis|nachlass|deduction|saving)", tail, re.I): label += " Abzug "       # "17,71 EUR Abzug"
             if TERM.search(label): label, near = "zu zahlen", near and "due"       # "30 Tage netto" asks for the full amount
+            if DUE.search(CONDITION.sub(" ", label)): label = NETT.sub(" ", label)
             r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label, near, i))
     return out
 
@@ -155,15 +161,16 @@ def _iban(xi, vis, now):
     return ("seen" if found else "same"), xi[0]
 
 
-def _discount(w, label, near, line, totals):
+def _discount(v, label, near, line, totals):
     """An amount next to a cash discount. None = compared like any other, "quote" = a deduction or its base, shown but never calculated, "look" = something to pay that differs from the XML; whether it only counts with the discount is for a person to say."""
+    w = abs(v)
     if not near or near == "due" or not totals or w in totals: return None
     named = not WORD.search(CUR.sub("", line)) and (CONDITION.search(label) or TERMS.search(label)) or SKONTO.search(label + " " + line)      # an amount alone on its line belongs to the terms above it
     if not SKONTO.search(label) and (INVOICE.search(label) and not (REDUCED.search(label) and FINAL.search(label)) and not (named and BASE.search(label)) or FOREIGN.search(label)): return None
     text = OFBASE.sub(" ", CONDITION.sub(" ", ONBASE.sub(" ", label)))
     if FINAL.search(text) or QUAL.search(text) or TOTAL.search(INCL.sub(" ", SKONTO.split(text)[-1])): return "look"
     if SAVING.search(label): return "quote"
-    if BASE.search(label) and (named or w <= max(totals)): return "quote"
+    if BASIS.search(label) or BASE.search(label) and (named or w <= max(totals)) or v < 0 and named: return "quote"
     if w > max(totals) / 10: return "look" if named else None
     return "quote" if named else None
 
@@ -175,7 +182,7 @@ def compare(xml, vis, text):
     res, a = {}, _amounts(now); old = [r[1] for r in _amounts(past)]; credit = xml.get("type") in ("381", "384", "389")
     of = lambda *r: [x[1] for x in a if x[0] in r]
     net, gross, due = xml["net"], xml["gross"], xml.get("payable")
-    a = [r for r in a if not SKONTO.search(r[3]) and _discount(abs(r[1]), r[3], r[4], now[r[5]], totals) is None and (r[4] != "due" or abs(r[1]) in totals)]
+    a = [r for r in a if not SKONTO.search(r[3]) and _discount(r[1], r[3], r[4], now[r[5]], totals) is None and (r[4] != "due" or abs(r[1]) in totals)]
     if xml["number"]: res["number"] = _number(xml["number"], vis["number"], now, past)
     # the reading of the whole page only counts when that amount is printed and is not simply another amount of this invoice
     known = {abs(v) for v in [t.get(k) for t in xml.get("taxes") or [] for k in ("base", "tax")] + [l.get("total") for l in xml.get("lines") or []] + [net, gross, due, xml.get("vat"), xml.get("adj") or None] if v is not None}
@@ -193,13 +200,13 @@ def compare(xml, vis, text):
     big = min([abs(x) for x in (net, gross, due) if x] or [Decimal(0)]) / 2
     current = [l for l in lines if not OLD.search(l)]; extra, second, quote = [], False, {i for i, l in enumerate(current) if SKONTO.search(FULL.sub(" ", l))}
     for r in _amounts(current):
-        role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label) and not re.search(r"zahlbetrag|zu zahlen|überweis|(?:amount|total|balance) (?:due|payable)", label, re.I); final_name = FINAL.search(label) or QUAL.search(label) and not nett
-        kind = _discount(w, label, r[4], current[r[5]], totals)
+        role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label); final_name = FINAL.search(label) or QUAL.search(label) and not nett
+        kind = _discount(v, label, r[4], current[r[5]], totals)
         if kind:
-            quote |= {r[5]} | ({r[5] - 1} if r[5] and not WORD.search(CUR.sub("", current[r[5]])) else set())
+            quote |= {r[5]} | ({r[5] - 1} if r[5] and (not WORD.search(CUR.sub("", current[r[5]])) or CONDITION.search(current[r[5] - 1])) else set())
             if kind == "look": res["payable" if due is not None else "gross"] = ("open", v); second = True
             continue
-        if PRICE.search(label) and not re.search(r"gesamt|end|total", label, re.I) or SUB.search(label) and (not final_name or w in explained): continue
+        if not DUE.search(CONDITION.sub(" ", label)) and PRICE.search(label) and not re.search(r"gesamt|end|total", label, re.I) or SUB.search(label) and (not final_name or w in explained and not DUE.search(CONDITION.sub(" ", label))): continue
         if FOREIGN.search(label) and not FINAL.search(CONDITION.sub(" ", label)) and not QUAL.search(label): continue
         if w in ((final | (rate if pct and not WHOLE.search(label) else set())) if final_name and not nett else explained): continue
         if None not in (gross, due) and w == abs(gross - due) != 0 and re.search(r"\bzahlung|\bpayment", label, re.I) and not re.search(r"bitte|please|zahlbar|von|höhe", label, re.I): continue      # a payment received

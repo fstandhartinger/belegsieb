@@ -1,5 +1,5 @@
 """Format check: reports recorded from the real validator 1.6.3 (28 Dec 2026), and the comparison of XML and PDF."""
-import asyncio, sys
+import asyncio, re, sys
 from pathlib import Path
 import httpx, pytest
 ROOT = Path(__file__).parents[2]; sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
@@ -359,3 +359,18 @@ def test_bases_and_wrapped_deductions_are_no_payments():
     for l in ((T, "Zahlbetrag netto 744,00 EUR"), ("2 % Skonto (Basis netto), Zahlbetrag 870,48 EUR",), (T, "Zahlbetrag", "867,65 EUR"), ("Skontobasis 1000,00 EUR, Zahlbetrag 867,65 EUR", T), ("2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "867,65 EUR")): assert "open" in roles((), l).values(), l
     assert "Bei Zahlung" in " ".join(hybrid.compare({"number": None, "net": None, "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), "2 % Skonto\nBei Zahlung innerhalb von 10 Tagen\n- 17,71 EUR")["terms"][2])
     assert "payable" not in roles((), ("885,35 EUR", T)) and roles((), ("885,35 EUR", T))["extra"] == "extra"       # an amount without any name is only mentioned
+
+def test_net_beside_a_payment_name_explains_nothing():
+    names = ("Restbetrag", "Offener Betrag", "Zahlbar", "Zu bezahlen", "Zahlbetrag", "Zu zahlen", "Zu zahlender Betrag", "Bitte überweisen Sie", "Fälliger Betrag", "Überweisungsbetrag", "Forderung", "Saldo", "Amount due", "Amount payable", "Outstanding balance", "Bitte begleichen Sie", "Jetzt zu zahlen:", "Lastschriftbetrag", "Abbuchungsbetrag", "Restzahlung")
+    for n in names:
+        for t in ("{n} netto {v}", "{n} (netto) {v}", "{n} ohne MwSt. {v}", "Netto {n} {v}", "{n} {v}"):
+            for more in ((), ("2 % Skonto bei Zahlung innerhalb von 10 Tagen",)):
+                f = lambda v: {"open", "diff"} & set(roles((), (t.format(n=n, v=v),) + more).values()); assert f("744,00 EUR") and not f("885,36 EUR"), (n, t, more)
+    for t in ("Rechnungsbetrag netto 744,00 EUR", "Nettobetrag 744,00 EUR", "Summe 744,00 EUR", "Warenwert netto 744,00 EUR", "Gesamt netto 744,00 EUR", "Zahlbar innerhalb von 30 Tagen netto"): assert not {"open", "diff"} & set(roles((), (t,)).values()), t
+
+def test_more_bases_and_deductions():
+    T = ("20 % Skonto", "Bei Zahlung innerhalb von 10 Tagen")
+    for l in (("2 % Skonto, Basis: 1000,00 EUR",), ("Berechnungsbasis für 2 % Skonto: 1000,00 EUR",), ("Berechnungsgrundlage 1000,00 EUR", *T), (*T, "- 177,07 EUR"), (*T, "177,07- EUR"), (*T, "177,07 EUR Abzug"), (*T, "177,07 EUR Ersparnis"), (*T, "Abzug 177,07 EUR")):
+        r = hybrid.compare({"number": None, "net": Decimal("744"), "gross": Decimal("885.36"), "payable": Decimal("885.36"), "ibans": []}, fields.extract("x"), "\n".join(l))
+        assert not {"open", "diff"} & {v[0] for v in r.values()} and next(x for x in l if re.search(r",\d\d", x)) in r["terms"][2], (l, r)
+    assert "open" in roles((), ("2 % Skonto, Basis: 1000,00 EUR, Zahlbetrag 867,65 EUR",)).values() and "open" in roles((), (*T, "Zahlbetrag -177,07 EUR")).values()
