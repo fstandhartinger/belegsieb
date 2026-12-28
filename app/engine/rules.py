@@ -230,7 +230,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
         ask = ("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match")
         quoted = res["terms"][2] if "terms" in res else []
         if part("diff"): R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + part("diff"), "The XML and the visible PDF contradict each other. " + part("diff"), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=ask)
-        elif part("open"): R.add("xml", "warn", None, "Die Übereinstimmung von XML und PDF ist nicht gesichert. " + part("open"), "A match between XML and PDF is not established. " + part("open"), act=("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
+        elif part("open"): R.add("xml", "warn", None, "Die Übereinstimmung von XML und PDF ist nicht gesichert. " + part("open"), "A match between XML and PDF is not established. " + part("open"), act=("Der Betrag steht im PDF bei einer Skontoangabe. Prüfen, ob er nur mit Skonto gilt.", "The amount stands next to a cash discount in the PDF. Check whether it only applies with the discount.") if "second" in res else ("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
         elif same or seen:
             gone = ", ".join(lab[k] for k in ("number", "gross") if k in res and res[k][0] is None)
             more = ", ".join(m(x) for x in res.get("extra", (0, 0, []))[2])

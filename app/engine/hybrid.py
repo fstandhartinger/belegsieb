@@ -48,6 +48,9 @@ TERM = re.compile(r"(?:\btagen?|\bdays|monat\w*|\d{4})\s+(?:rein\s+)?net(?:to)?\
 INVOICE = re.compile(r"rechnungs-?(?:betrag|summe|wert)|endpreis|saldo|forderung|gesamt|brutto|netto|summe|endbetrag|\btotal|invoice|\b(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)\b", re.I)
 REDUCED = re.compile(r"\b(?:nach|abz\w*|after|less|minus)\b", re.I)
 BASE = re.compile(r"skontobasis|skontofähig|skontierbar|bemessungsgrundlage|\b(?:auf|von|vom|aus|of|on)\b[^\d:=]*$", re.I)
+SAVING = re.compile(r"(?:abzug\w*|abzgl\.?|abzüglich|ersparnis|nachlass|minus|less|saving|deduction|skontobetrag|skontoabzug)\W*(?:EUR|€)?\W*$", re.I)
+# "2 % Skonto vom Rechnungsbetrag" asks for no payment
+OFBASE = re.compile(r"\b(?:auf|von|vom|aus|of|on)\s+(?:(?:d[a-z]{2}|the)\s+)?[a-zäöüß-]+", re.I)
 WHOLE = re.compile(PAYS + r"|endpreis|endbetrag|endsumme|saldo|rechnungsbetrag|rechnungssumme|zahlbetrag|zu zahlen|\bfinal|\bdue\b|payable", re.I)
 PRICE = re.compile(r"(?:einzel|stück|listen|netto|brutto|grund|unit|list)[\s-]*(?:preis|price)", re.I)
 WORD, CUR = re.compile(r"[A-Za-zÄÖÜäöü]{2}"), re.compile(r"EUR|CHF|USD|GBP")
@@ -75,24 +78,21 @@ def _rows(lines):
     return out
 
 
-def _full(label, tail, last):
-    """Is this amount named as the full one: "ohne Skonto", "ohne Abzug", before or after it?"""
-    skonto = lambda t: SKONTO.search(FULL.sub(" ", t))
-    if FULL.search(label): return not skonto(label)
-    if FULL.match(re.sub(r"^[\s,–-]*(?:EUR|€)?[\s,–-]*", "", tail)): return True
-    m = last and "%" not in label and not CONDITION.search(label) and not skonto(label) and FULL.search(tail)
-    return bool(m) and not SKONTO.search(tail[:m.start()])
+def _full(label, tail):
+    """Is this amount named as the full one: "ohne Skonto", "ohne Abzug", right before or after it?"""
+    rest = FULL.sub("\0", label)
+    return "\0" in rest and not SKONTO.search(rest, rest.rindex("\0")) or bool(FULL.match(re.sub(r"^[\s,–-]*(?:EUR|€)?[\s,–-]*", "", tail)))
 
 
 def _amounts(lines):
     """[(role, amount, names a rate, label, near a cash discount, line number)]"""
     out, terms = [], [i for i, l in enumerate(lines) if SKONTO.search(FULL.sub(" ", l))]
     for i, row in enumerate(_rows(lines)):
-        for n, (label, v, tail) in enumerate(row):
-            near = min((abs(i - t) for t in terms), default=9) < (7 if FINAL.search(label) else 4); full = _full(label, tail, n + 1 == len(row))
-            if full: near, label = 0, FULL.sub(" ", label)
-            elif re.match(r"\s*(?:EUR|€)?\s*(?:bei|mit|nach|inkl\.?|with|after)\s+(?:abzug von\s+)?(?:\d+(?:[.,]\d+)?\s*%\s*)?(?:skonto|cash discount)", tail, re.I): label += " mit Skonto "       # "867,65 EUR bei 2 % Skonto"
-            if full and not WORD.search(CUR.sub("", label)): label = "zu zahlen"
+        for label, v, tail in row:
+            near = min((abs(i - t) for t in terms), default=9) < (7 if FINAL.search(label) else 4); full = _full(label, tail)
+            if full:       # an earlier "2 % Skonto möglich," on the line does not count
+                near, label = 0, SKONTO.split(FULL.sub(" ", label))[-1]
+                if not SUM.search(label) and not FINAL.search(label): label = "zu zahlen"
             if TERM.search(label): label, near = "zu zahlen", near and "due"       # "30 Tage netto" asks for the full amount
             r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label, near, i))
     return out
@@ -151,22 +151,17 @@ def _iban(xi, vis, now):
     return ("seen" if found else "same"), xi[0]
 
 
-def _discount(w, label, near, line, totals, net):
-    """An amount that belongs to a cash discount in the PDF. None = no; it is quoted, never calculated and never compared with the total. False = far too large for a discount and far too small for a reduced payment."""
-    if not near or near == "due" or not totals: return None
-    line = label + " " + line      # the name may stand on the line above
-    if not SKONTO.search(label) and (INVOICE.search(label) and not (REDUCED.search(label) and FINAL.search(label)) and not (SKONTO.search(line) and BASE.search(label)) or FOREIGN.search(label)): return None
-    if w in totals: return None
-    bare = not WORD.search(CUR.sub("", label))
-    if bare and not SKONTO.search(line) and w > max(totals) / 10: return None      # an amount without any name is treated like everywhere else
-    if not SKONTO.search(line) and not bare and not re.search(r"abz|abschl|ersparnis|nachlass|minus|less|saving|deduction", label, re.I) and not FINAL.search(label) and not BASE.search(label): return None
-    name = re.sub(r"\b(?:auf|von|vom|aus|of|on)\s+(?:(?:d[a-z]{2}|the)\s+)?[a-zäöüß-]+", " ", CONDITION.sub(" ", label), flags=re.I)      # "2 % Skonto vom Rechnungsbetrag" names no total
-    pays = FINAL.search(name) or re.search(r"(?:summe|betrag|gesamt|total|amount|price|preis)\w*\W+(?:nach|abz|after|less)", name, re.I)
-    # a reduced payment is only left alone when the word Skonto belongs to it on the same line; "2 % Skonto bis 5.12., danach ..." is the full amount again
-    tied = SKONTO.search(line) and not pays and (bare and "=" in label or "%" in INCL.sub(" ", label)) or (m := SKONTO.search(label)) and not re.search(r"\b(?:danach|dann|ansonsten|sonst|später|thereafter|otherwise|then)\b", label[m.end():], re.I)
-    reduced = min(totals) * 89 / 100 <= w <= max(totals) or net and NETT.search(line) and abs(net) * 89 / 100 <= w < abs(net)
-    if w <= max(totals) / 10 and not pays or reduced and tied or w <= max(totals) and BASE.search(label) and not pays: return True
-    return False if pays or SKONTO.search(line) or re.search(r"abz|ersparnis|nachlass|minus|less|saving|deduction", label, re.I) else None
+def _discount(w, label, near, line, totals):
+    """An amount next to a cash discount. None = compared like any other, "quote" = a deduction or its base, shown but never calculated, "look" = something to pay that differs from the XML; whether it only counts with the discount is for a person to say."""
+    if not near or near == "due" or not totals or w in totals: return None
+    named = SKONTO.search(label + " " + line)      # the name may stand on the line above
+    if not SKONTO.search(label) and (INVOICE.search(label) and not (REDUCED.search(label) and FINAL.search(label)) and not (named and BASE.search(label)) or FOREIGN.search(label)): return None
+    text = OFBASE.sub(" ", CONDITION.sub(" ", label))
+    if FINAL.search(text) or QUAL.search(text) or INVOICE.search(INCL.sub(" ", SKONTO.split(text)[-1])): return "look"
+    if SAVING.search(label): return "quote"
+    if BASE.search(label) and w <= max(totals): return "quote"
+    if w > max(totals) / 10: return "look" if named else None
+    return "quote" if named or not WORD.search(CUR.sub("", label)) else None
 
 
 def compare(xml, vis, text):
@@ -176,7 +171,7 @@ def compare(xml, vis, text):
     res, a = {}, _amounts(now); old = [r[1] for r in _amounts(past)]; credit = xml.get("type") in ("381", "384", "389")
     of = lambda *r: [x[1] for x in a if x[0] in r]
     net, gross, due = xml["net"], xml["gross"], xml.get("payable")
-    a = [r for r in a if not SKONTO.search(r[3]) and _discount(abs(r[1]), r[3], r[4], now[r[5]], totals, net) is None and (r[4] != "due" or abs(r[1]) in totals)]
+    a = [r for r in a if not SKONTO.search(r[3]) and _discount(abs(r[1]), r[3], r[4], now[r[5]], totals) is None and (r[4] != "due" or abs(r[1]) in totals)]
     if xml["number"]: res["number"] = _number(xml["number"], vis["number"], now, past)
     # the reading of the whole page only counts when that amount is printed and is not simply another amount of this invoice
     known = {abs(v) for v in [t.get(k) for t in xml.get("taxes") or [] for k in ("base", "tax")] + [l.get("total") for l in xml.get("lines") or []] + [net, gross, due, xml.get("vat"), xml.get("adj") or None] if v is not None}
@@ -192,13 +187,13 @@ def compare(xml, vis, text):
                          + ([gross - due] if None not in (gross, due) else []) + ([net - xml["adj"]] if net is not None and xml.get("adj") else []) if v is not None}
     final, rate = {abs(x) for x in (gross, due) if x is not None}, {abs(t["base"] + t["tax"]) for t in xml.get("taxes") or [] if t.get("base") is not None and t.get("tax") is not None}
     big = min([abs(x) for x in (net, gross, due) if x] or [Decimal(0)]) / 2
-    current = [l for l in lines if not OLD.search(l)]; extra, quote = [], {i for i, l in enumerate(current) if SKONTO.search(FULL.sub(" ", l))}
+    current = [l for l in lines if not OLD.search(l)]; extra, second, quote = [], False, {i for i, l in enumerate(current) if SKONTO.search(FULL.sub(" ", l))}
     for r in _amounts(current):
         role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label); final_name = FINAL.search(label) or QUAL.search(label) and not nett
-        fits = _discount(w, label, r[4], current[r[5]], totals, net)
-        if fits is not None:
+        kind = _discount(w, label, r[4], current[r[5]], totals)
+        if kind:
             quote.add(r[5])
-            if not fits and (w not in explained or SKONTO.search(current[r[5]])): res["payable" if due is not None else "gross"] = ("open", v)
+            if kind == "look": res["payable" if due is not None else "gross"] = ("open", v); second = True
             continue
         if PRICE.search(label) and not re.search(r"gesamt|end|total", label, re.I) or SUB.search(label) and (not final_name or w in explained): continue
         if FOREIGN.search(label) and not FINAL.search(CONDITION.sub(" ", label)) and not QUAL.search(label): continue
@@ -212,5 +207,6 @@ def compare(xml, vis, text):
     if xi and vis["ibans"]: res["iban"] = _iban(xi, vis["ibans"], now)
     out = {k: (st, xml["ibans"] and xi[0] if k == "iban" else xml.get(k), pdf) for k, (st, pdf) in res.items()}
     if extra: out["extra"] = ("extra", None, sorted(set(extra), reverse=True)[:3])       # large amounts the XML does not know, named to the reader in any case
+    if second: out["second"] = ("second", None, None)
     if quote: out["terms"] = ("terms", None, [re.sub(r"\s+", " ", current[i]).strip()[:90] for i in sorted(quote)][:5])       # quoted to the reader, not calculated
     return out
