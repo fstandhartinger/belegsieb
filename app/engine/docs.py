@@ -121,6 +121,19 @@ def _n(s):
     except InvalidOperation: return None
 
 
+def _own(nodes, cur):
+    """The total in the invoice currency; a second one may be stated in the accounting currency."""
+    return next((n for n in nodes if n.get("currencyID") in (None, cur)), nodes[0] if nodes else None)
+
+
+def _per(price, base): return price / base if price is not None and base not in (None, 0) else price
+
+
+def _adj(nodes, flag, amount):
+    """Allowances and charges of one line, signed."""
+    return sum(((_n(_t(x, amount)) or 0) * (1 if (_t(x, flag) or "").lower() in ("true", "1") else -1) for x in nodes), Decimal(0))
+
+
 def _addr(street, plz, city, country): return ", ".join(x for x in [street, " ".join(y for y in (plz, city) if y), country] if x)
 
 
@@ -148,10 +161,12 @@ def _cii(r):
     tot = _find(se, "SpecifiedTradeSettlementHeaderMonetarySummation")
     pay = [(_t(x, "PayeePartyCreditorFinancialAccount/IBANID"), _t(x, "PayeePartyCreditorFinancialAccount/AccountName")) for x in _all(se, "SpecifiedTradeSettlementPaymentMeans")]
     per = _find(se, "BillingSpecifiedPeriod")
-    lines = []
-    for li in _all(tr, "IncludedSupplyChainTradeLineItem"):
+    lines, vat = [], _own(_all(tot, "TaxTotalAmount") if tot is not None else [], _t(se, "InvoiceCurrencyCode"))
+    items = [li for li in _all(tr, "IncludedSupplyChainTradeLineItem") if _t(li, "AssociatedDocumentLineDocument/LineStatusReasonCode") not in ("GROUP", "INFORMATION")]
+    for li in items:
         lines.append({"desc": _t(li, "SpecifiedTradeProduct/Name"), "qty": _n(_t(li, "SpecifiedLineTradeDelivery/BilledQuantity")),
-                      "price": _n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount")),
+                      "price": _per(_n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount")), _n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity"))),
+                      "adj": _adj(_all(li, "SpecifiedLineTradeSettlement/SpecifiedTradeAllowanceCharge"), "ChargeIndicator/Indicator", "ActualAmount"),
                       "total": _n(_t(li, "SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"))})
     return {"format": "CII", "type": _t(doc, "TypeCode"), "number": _t(doc, "ID"), "date": _d(_t(doc, "IssueDateTime/DateTimeString")),
             "seller": party(_find(ag, "SellerTradeParty")), "buyer": party(_find(ag, "BuyerTradeParty")),
@@ -160,7 +175,7 @@ def _cii(r):
             "service_to": _d(_t(per, "EndDateTime/DateTimeString")) if per is not None else None,
             "due": _d(_t(se, "SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString")), "currency": _t(se, "InvoiceCurrencyCode"),
             "ibans": [p[0] for p in pay if p[0]], "holder": next((p[1] for p in pay if p[1]), None),
-            "adj": (_n(_t(tot, "ChargeTotalAmount")) or 0) - (_n(_t(tot, "AllowanceTotalAmount")) or 0), "n_lines": len(_all(tr, "IncludedSupplyChainTradeLineItem")), "net": _n(_t(tot, "TaxBasisTotalAmount")), "vat": _n(_t(tot, "TaxTotalAmount")), "gross": _n(_t(tot, "GrandTotalAmount")),
+            "adj": (_n(_t(tot, "ChargeTotalAmount")) or 0) - (_n(_t(tot, "AllowanceTotalAmount")) or 0), "n_lines": len(items), "net": _n(_t(tot, "TaxBasisTotalAmount")), "vat": _n(vat.text) if vat is not None else None, "gross": _n(_t(tot, "GrandTotalAmount")),
             "payable": _n(_t(tot, "DuePayableAmount")),
             "taxes": [{"rate": _n(_t(x, "RateApplicablePercent")), "base": _n(_t(x, "BasisAmount")), "tax": _n(_t(x, "CalculatedAmount")),
                        "cat": _t(x, "CategoryCode"), "reason": _t(x, "ExemptionReason")} for x in _all(se, "ApplicableTradeTax")], "lines": lines}
@@ -179,17 +194,18 @@ def _ubl(r, name):
                 "addr": _addr(_t(a, "StreetName"), _t(a, "PostalZone"), _t(a, "CityName"), _t(a, "Country/IdentificationCode")) if a is not None else ""}
     tot, taxes = _find(r, "LegalMonetaryTotal"), []
     tax_total = None
-    for tt in _all(r, "TaxTotal"):
+    tts, cur = _all(r, "TaxTotal"), _t(r, "DocumentCurrencyCode")
+    own = _own([a for a in (_find(tt, "TaxAmount") for tt in tts) if a is not None], cur)
+    for tt in tts:
+        if _find(tt, "TaxAmount") is not own: continue
         if tax_total is None: tax_total = _n(_t(tt, "TaxAmount"))
         for s in _all(tt, "TaxSubtotal"):
             taxes.append({"rate": _n(_t(s, "TaxCategory/Percent")), "base": _n(_t(s, "TaxableAmount")), "tax": _n(_t(s, "TaxAmount")),
                           "cat": _t(s, "TaxCategory/ID"), "reason": _t(s, "TaxCategory/TaxExemptionReason")})
     lines = []
     for li in _all(r, "InvoiceLine") + _all(r, "CreditNoteLine"):
-        qty = _n(_t(li, "InvoicedQuantity") or _t(li, "CreditedQuantity")); base = _n(_t(li, "Price/BaseQuantity"))
-        price = _n(_t(li, "Price/PriceAmount"))
-        if price is not None and base not in (None, 0): price = price / base
-        lines.append({"desc": _t(li, "Item/Name"), "qty": qty, "price": price, "total": _n(_t(li, "LineExtensionAmount"))})
+        qty, price = _n(_t(li, "InvoicedQuantity") or _t(li, "CreditedQuantity")), _per(_n(_t(li, "Price/PriceAmount")), _n(_t(li, "Price/BaseQuantity")))
+        lines.append({"desc": _t(li, "Item/Name"), "qty": qty, "price": price, "adj": _adj(_all(li, "AllowanceCharge"), "ChargeIndicator", "Amount"), "total": _n(_t(li, "LineExtensionAmount"))})
     pay = [(_t(x, "PayeeFinancialAccount/ID"), _t(x, "PayeeFinancialAccount/Name")) for x in _all(r, "PaymentMeans")]
     return {"format": "UBL", "type": _t(r, name + "TypeCode") or ("381" if name == "CreditNote" else "380"), "number": _t(r, "ID"), "date": _d(_t(r, "IssueDate")),
             "seller": party("AccountingSupplierParty"), "buyer": party("AccountingCustomerParty"),
@@ -210,7 +226,7 @@ def xml_as_text(f):
     if f["service_date"]: L.append("Leistungsdatum: " + f["service_date"])
     if f["service_from"] or f["service_to"]: L.append(f"Leistungszeitraum: {f['service_from'] or '?'} bis {f['service_to'] or '?'}")
     if f["due"]: L.append("Fällig am: " + f["due"])
-    for i in f["lines"]: L.append(f"Position: {i['desc'] or '-'} | Menge {i['qty']} | Einzelpreis {i['price']} | Summe {i['total']}")
+    for i in f["lines"]: L.append(f"Position: {i['desc'] or '-'} | Menge {i['qty']} | Einzelpreis {i['price']}{' | Zu-/Abschlag ' + str(i['adj']) if i['adj'] else ''} | Summe {i['total']}")
     for t in f["taxes"]: L.append(f"Umsatzsteuer {t['rate']} % auf {t['base']}: {t['tax']}" + (f" ({t['reason']})" if t["reason"] else ""))
     L.append(f"Nettobetrag: {f['net']} {f['currency'] or ''}\nGesamtbetrag brutto: {f['gross']} {f['currency'] or ''}")
     for i in f["ibans"]: L.append("IBAN: " + i)

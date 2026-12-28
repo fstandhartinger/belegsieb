@@ -73,7 +73,7 @@ async def ask(text, questions):
     return None
 
 
-HEAD, TAIL, PART, PARTS = 16000, 8000, 21000, 5  # one request holds 24,000 characters
+HEAD, TAIL, PART, PARTS, HIT = 16000, 8000, 21000, 5, .7  # one request holds 24,000 characters
 
 
 def clip(text, limit=HEAD + TAIL):
@@ -96,14 +96,21 @@ async def judge(text, extracted=(), unsure=()):
     jobs = [ask(text, {q: question(q) for q in g}) for g in groups]
     ex = list(extracted)
     jobs += [ask(text, {f"f{i + j}": field_question(*ex[i + j]) for j in range(len(ex[i:i + 3]))}) for i in range(0, len(ex), 3)]
-    n, more = len(jobs), ("bank_change", "holder_differs", "service_date", "goods", "supplier_id", "recipient_id", *unsure)
+    n, more = len(jobs), ("bank_change", "holder_differs", "service_date", "goods", "supplier_id", "recipient_id", "vat_case", *unsure)
     jobs += [ask(p, {q: question(q) for q in more[i:i + 3]}) for p in parts for i in range(0, len(more), 3)]
+    jobs += [ask(p, {f"f{i + j}": field_question(*ex[i + j]) for j in range(len(ex[i:i + 3]))}) for p in parts for i in range(0, len(ex), 3)]
     res, out = await asyncio.gather(*jobs), {}
+    exempt = None
     if not whole or any(r is None for r in res[n:]): out["_partial"] = True
     if any(r is None for r in res[:n]) and any(res): out["_failed"] = True
     for r in res[n:]:  # all of these ask whether something is stated: one part that states it is enough
-        for k, a in (r or {}).items(): out[k] = {"p": max(a["noul"], out.get(k, {}).get("p", 0))}
+        for k, a in (r or {}).items():
+            if k == "vat_case":
+                p = a["probabilities"].get(a["choice"], a["confidence"])
+                if a["choice"] not in ("taxed", "no_reason") and p >= HIT: exempt = {"choice": a["choice"], "p": p}
+            else: out[k] = {"p": max(a["noul"], out.get(k, {}).get("p", 0))}
     for r in res[:n]:
         for k, a in (r or {}).items():
             out[k] = {"p": max(a["noul"], out.get(k, {}).get("p", 0))} if a["type"] == "noul" else {"choice": a["choice"], "p": a["probabilities"].get(a["choice"], a["confidence"])}
+    if exempt and out.get("vat_case", {}).get("choice") in (None, "no_reason"): out["vat_case"] = exempt
     return out

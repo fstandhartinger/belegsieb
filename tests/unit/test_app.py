@@ -202,3 +202,13 @@ def test_counters_kept_less_than_two_days(c):
     y = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d"); store.bump("f:yesterday", y, 5)
     with TestClient(main.app, headers=UA): time.sleep(.3)
     assert not store.run("SELECT 1 FROM rate WHERE day=%s", y, one=True)
+
+def test_exemption_and_captured_value_in_the_middle(monkeypatch):
+    import asyncio
+    from app.engine import check
+    note, filler = "Steuerschuldnerschaft des Leistungsempfängers", "Ausführliche Beschreibung der Arbeiten im Objekt\n" * 420
+    async def ask(t, q): return {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else "reverse_charge" if note in t else "no_reason", "confidence": .95, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": (.97 if note in t else .02) if k == "f0" else .02 if k in ("bank_change", "holder_differs", "distance") else .98} for k in q}
+    monkeypatch.setattr(semantic, "ask", ask)
+    t = "Müller Bau GmbH\nWeg 1, 10115 Berlin\nUSt-IdNr. DE999999995\nHuber GmbH\nDorfstr. 2, 94032 Passau\nRechnungsnummer: T-1\nRechnungsdatum: 12.11.2026\n" + filler + "Leistungsdatum: 10.11.2026\n" + note + "\n" + filler + "Gesamtbetrag     800,00 EUR\n"
+    r = asyncio.run(check.check(t, lang="de", extracted={"service_date": "10.11.2026"})); k = {x["key"]: x["status"] for x in r["findings"]}
+    assert k["vat_case"] == "info" and k["f_service_date"] == "ok" and r["verdict"] == "clean", r["findings"]

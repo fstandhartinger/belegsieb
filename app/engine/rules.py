@@ -120,7 +120,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     # ---- arithmetic
     it = f.get("items")
     if it and it["bad"]:
-        b = it["bad"][0]; exp = min((q(x * b["price"]) for x in b["qs"]), key=lambda v: abs(v - b["total"]))
+        b = it["bad"][0]; exp = min((q(x * b["price"] + b.get("adj", 0)) for x in b["qs"]), key=lambda v: abs(v - b["total"]))
         R.add("items", "fail", b["desc"], f"Menge × Einzelpreis ergibt {m(exp)}, ausgewiesen sind {m(b['total'])}.", f"Quantity × unit price is {m(exp)}, but {m(b['total'])} is shown.", act=("Position klären, Differenz " + m(abs(exp - b["total"])) + ".", "Clarify the line, difference " + m(abs(exp - b["total"])) + "."), sup=(f"eine Korrektur der Position „{b['desc'][:40]}“ (Menge × Einzelpreis stimmt nicht)", f"a correction of the line “{b['desc'][:40]}” (quantity × unit price does not match)"))
     elif it and it["ok"] and it["sum"] is not None and f["net"] is not None:
         diff, tol, ex = f["net"] - it["sum"], Decimal("0.02") * max(1, it["ok"]), it.get("extra") or []
@@ -169,6 +169,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     elif gross is None: R.add("gross", "warn", m(net), "Kein Bruttobetrag erkannt.", "No gross amount found.", act=("Gesamtbetrag von Hand prüfen.", "Check the total by hand."))
     # ---- VAT treatment
     claims = "small_business" if f.get("says_19") else "reverse_charge" if f.get("says_13b") else None
+    if claims and not totalvat and case in (None, "no_reason"): sem = {**sem, "vat_case": {"choice": claims, "p": None}}; case = claims
     if claims and totalvat and case in (None, "taxed"): sem = {**sem, "vat_case": {"choice": claims, "p": None}}; case = claims
     if case:
         p, n, has = sem["vat_case"]["p"], CASEN[case][i], bool(totalvat)

@@ -54,3 +54,16 @@ def test_zugferd_match():
 def test_zugferd_mismatch(kw):
     d, r, k = run("a.pdf", pdf(cii(**kw))); assert r["verdict"] == "block" and any("XML" in x["message"] for x in r["findings"] if x["status"] == "fail"), [x for x in r["findings"] if x["status"] != "ok"]
 def test_plain_pdf(): assert run("a.pdf", pdf(None))[0]["kind"] == "pdf"
+
+def lines(xml):
+    return run("a.xml", xml.encode())[2]
+def swap(s, a, b): assert a in s, a; return s.replace(a, b, 1)
+def test_price_basis_line_discount_second_currency():
+    import re
+    x = cii(); price = re.search(r"<ram:NetPriceProductTradePrice><ram:ChargeAmount>([\d.]+)</ram:ChargeAmount>", x)
+    per2 = swap(x, price[0], price[0].replace(price[1], f"{2 * float(price[1]):.2f}") + '<ram:BasisQuantity unitCode="H87">2</ram:BasisQuantity>'); assert lines(per2)["items"] == "ok"
+    assert lines(swap(x, price[0], price[0].replace(price[1], f"{2 * float(price[1]):.2f}")))["items"] == "fail"
+    pays = lines(swap(x, '<ram:TaxTotalAmount currencyID="EUR">', '<ram:TaxTotalAmount currencyID="PLN">1001.30</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="EUR">')); assert pays["vat"] == "ok" and pays["gross"] == "ok"
+    u = ubl(); p = re.search(r'<cbc:PriceAmount currencyID="EUR">([\d.]+)<', u); up = swap(u, p[0], p[0].replace(p[1], f"{float(p[1]) + 50:.2f}")); assert lines(up)["items"] == "fail"
+    ok = swap(up, '</cbc:LineExtensionAmount><cac:Item>', '</cbc:LineExtensionAmount><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:Amount currencyID="EUR">100.00</cbc:Amount></cac:AllowanceCharge><cac:Item>'); assert lines(ok)["items"] == "ok"
+    two = swap(u, "<cac:TaxTotal>", '<cac:TaxTotal><cbc:TaxAmount currencyID="PLN">1001.30</cbc:TaxAmount></cac:TaxTotal><cac:TaxTotal>'); assert lines(two)["vat"] == "ok" and lines(two)["gross"] == "ok"

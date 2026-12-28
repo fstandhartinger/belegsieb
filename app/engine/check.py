@@ -45,7 +45,7 @@ def _merge_xml(x, vis):
         ids.append((v, fields.de_vat_ok(v[2:]) if re.fullmatch(r"DE\d{9}", v) else False if v.startswith("DE") else None, False))
     f["vat_ids"] = ids
     ln = [l for l in x["lines"] if None not in (l["qty"], l["price"], l["total"])]
-    bad = [{"desc": l["desc"] or "", "qs": [l["qty"]], "price": l["price"], "total": l["total"]} for l in ln if abs(rules.q(l["qty"] * l["price"]) - l["total"]) > Decimal("0.02")]
+    bad = [{"desc": l["desc"] or "", "qs": [l["qty"]], "price": l["price"], "adj": l["adj"], "total": l["total"]} for l in ln if abs(rules.q(l["qty"] * l["price"] + l["adj"]) - l["total"]) > Decimal("0.02")]
     f["items"] = {"rows": len(ln), "ok": len(ln) - len(bad), "bad": bad, "extra": [Decimal(x["adj"])] if x.get("adj") else [], "sum": sum((l["total"] for l in ln), Decimal(0)) if ln and not bad and len(ln) == x.get("n_lines", len(ln)) else None}
     x["_hybrid"], x["_visible"] = vis is not None, vis
     return f
