@@ -89,10 +89,17 @@ def roles(swap=(), more=(), **xml):
     ("net", "same", (), ["Netto Lebensmittel 44,00 EUR", "Netto Möbel 700,00 EUR"], {"taxes": [{"base": Decimal("44")}, {"base": Decimal("700")}]}),
     ("gross", "open", (), ["Korrigierter Rechnungsbetrag 985,36 EUR"], {}), ("gross", "same", (), ["Vorheriger Rechnungsbetrag 985,36 EUR", "Korrigierte Rechnung Nr. 2026-1100 vom 01.11.2026"], {}),
     ("number", "same", (), ["Korrigierte Rechnung Nr. 2026-1100 vom 01.11.2026"], {}), ("number", "open", ("2026-1190", "RE-2026-1190"), [], {}),
+    # critic r9: no total is overlooked because of its wording
+    ("net", "open", (), ["Nettogesamtbetrag (19 % USt) 844,00 EUR"], {}), ("gross", "open", (), ["Brutto gesamt 985,36 EUR"], {}), ("gross", "open", (), ["Korrigierter endgültiger Rechnungsbetrag 985,36 EUR"], {}),
+    ("gross", "open", (), ["Endpreis 985,36 EUR"], {}), ("gross", "open", (), ["Summe 985,36 EUR"], {}), ("number", "open", (), ["Korrigierte endgültige Rechnungsnummer: 2026-1191"], {}),
+    ("net", "same", ("Nettobetrag 744,00", "Rechnungssumme ohne USt. 744,00"), [], {}), ("net", "diff", ("744,00", "Rechnungssumme ohne USt. 844,00"), [], {}),
+    ("gross", "same", ("Rechnungsbetrag 885,36", "Gesamtbetrag einschließlich 19 % Umsatzsteuer 885,36"), [], {}), ("gross", "same", ("Rechnungsbetrag 885,36", "Korrigierter Rechnungsbetrag 885,36 EUR; vorheriger Rechnungsbetrag 985,36"), [], {}),
     # ordinary layouts must not raise an alarm
+    ("gross", "same", (), ["Gesamtgewicht 12,50 kg", "Bruttopreis: 14,00", "19 % MwSt auf Versand 1,00", "Zwischensumme 700,00 EUR", "Zahlen Sie bis 05.12.2026 abzgl. 3 % Skonto 858,80 EUR", "Vorheriger Gesamtbetrag 100,00 EUR"], {}),
+    ("net", "same", ("Nettobetrag", "Nettobetrag (abzgl. 3 % Skonto 721,68)\nNettobetrag"), [], {}),
     ("gross", "same", (), ["Anzahlung 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("payable", "same", (), ["Anzahlung 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}),
     ("gross", "same", ("Rechnungsbetrag 885,36", "Gesamtbetrag inkl. 19 % MwSt 885,36"), ["Gesamtbetrag abzgl. 3 % Skonto 858,80 EUR"], {}), ("gross", "same", ("885,36", "-885,36"), [], {"type": "381"}),
     ("gross", "same", ("Rechnungsbetrag 885,36", "Gesamtbetrag 744,00 141,36 885,36"), [], {}), ("gross", "same", ("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag\n885,36 EUR"), [], {}),
-    ("gross", "seen", ("Rechnungsbetrag 885,36 EUR", "Nettobetrag\nUSt\nRechnungsbetrag\n744,00\n141,36\n885,36"), [], {}), ("net", "same", (), ["Netto 19 % 700,00 EUR", "Netto 7 % 44,00 EUR"], {}),
+    ("gross", "seen", ("Rechnungsbetrag 885,36 EUR", "Nettobetrag\nUSt\nRechnungsbetrag\n744,00\n141,36\n885,36"), [], {}), ("net", "same", (), ["Netto 19 % 700,00 EUR", "Netto 7 % 44,00 EUR"], {"taxes": [{"base": Decimal("44")}, {"base": Decimal("700")}]}),
 ])
 def test_named_roles(key, want, swap, more, xml): assert roles(swap, more, **xml)[key] == want
