@@ -104,6 +104,7 @@ MIXED = {"taxes": [{"base": Decimal("700"), "tax": Decimal("133")}, {"base": Dec
     ("gross", "open", (), ["Endpreis nach Skonto 985,36 EUR"], {}), ("gross", "open", (), ["Zahlbetrag nach Abzug der Anzahlung 985,36 EUR"], {}), ("gross", "open", (), ["Bitte überweisen Sie ohne Abzug 985,36 EUR"], {}),
     ("gross", "open", (), ["Endpreis inkl. Versandgebühr 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 400,00 EUR"], {}),
     ("gross", "open", (), ["Endpreis 833,00 EUR"], MIXED), ("gross", "same", (), ["Brutto 19 % 833,00 EUR", "Brutto 7 % 52,36 EUR"], MIXED),
+    ("gross", "same", (), ["Zahlung 17.11.2026 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "open", (), ["Bitte überweisen Sie 200,00 EUR"], {"payable": Decimal("685.36")}),
     # ordinary layouts must not raise an alarm
     ("gross", "same", (), ["Gesamtgewicht 12,50 kg", "Bruttopreis: 14,00", "19 % MwSt auf Versand 1,00", "Zwischensumme 700,00 EUR", "Zahlen Sie bis 05.12.2026 abzgl. 3 % Skonto 858,80 EUR", "Vorheriger Gesamtbetrag 100,00 EUR"], {}),
     ("net", "same", ("Nettobetrag", "Nettobetrag (abzgl. 3 % Skonto 721,68)\nNettobetrag"), [], {}),
@@ -201,6 +202,7 @@ Letzte Rechnung 2026-1100 über 612,00 EUR
 Kundennummer 44.120,11
 Mitgliedsbeitrag 2026
 Bereits gezahlt 0,00 EUR
+Skonto bei Zahlung innerhalb von 7 Tagen 17,71 EUR
 Anzahlung 0,00 EUR
 Skonto 0,00 EUR
 Rabatt 0,00 EUR
@@ -224,3 +226,20 @@ Betrag dankend erhalten 885,36 EUR"""
 def test_wording_sweep():
     alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff")]
     assert [l for l in CONFLICT.splitlines() if not alarm(l)] == [] and [l for l in HARMLESS.splitlines() if alarm(l)] == []
+
+STRONG = "Endpreis|Endbetrag|Endsumme|Rechnungsbetrag|Rechnungssumme|Gesamtbetrag|Gesamtsumme|Zahlbetrag|Zu zahlen|Zu zahlender Betrag|Saldo|Bruttobetrag|Invoice total|Grand total|Amount due|Total due|Final price|Offener Betrag|Restbetrag".split("|")
+WEAK = "Gesamt|Gesamtpreis|Total|Summe|Total amount".split("|")
+QUALIFIED = "nach Rabatt|nach Abzug der Anzahlung|nach Skonto|inkl. Versand|inklusive Versandkosten|einschließlich Fracht|abzüglich Gutschrift|ohne Rabatt|after discount|including shipping|zzgl. Versand".split("|")
+PAYMENT = "Zahlbar innerhalb von 14 Tagen:|Zahlbar bis 09.12.2026:|Bitte begleichen Sie|Bitte überweisen Sie|Bitte zahlen Sie bis 09.12.2026|Bitte entrichten Sie|Please remit|Please pay|Please transfer|Please settle|Payment:|Zahlung:|Zahlung in Höhe von|Wir buchen am 09.12.2026 ab, fällig:|Fälliger Betrag|Überweisungsbetrag|Lastschriftbetrag|Forderung|Restzahlung".split("|")
+def test_wording_product():
+    alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff")]; wrong = ("985,36", "744,00", "141,36", "0,00")
+    lines = [f"{s} {q} {v} EUR" for v in wrong for s in STRONG for q in [""] + QUALIFIED] + [f"{s} {q} {v} EUR" for v in wrong for s in WEAK for q in QUALIFIED] + [f"{s} {v} EUR" for v in wrong for s in PAYMENT] + [s + " 985,36 EUR" for s in WEAK]
+    assert len(lines) > 1200 and [l for l in lines if not alarm(l)] == []
+    fine = [f"{s} {q} 885,36 EUR" for s in STRONG + WEAK for q in ("", "inkl. Versand", "nach Rabatt", "inkl. 19 % MwSt", "inkl. USt")] + [s + " 885,36 EUR" for s in PAYMENT]
+    for p, v in (("2", "867,65"), ("3", "858,80"), ("2,5", "863,23"), ("3,00", "858,80")):
+        fine += [x.format(p=p, v=v) for x in ("Bei Zahlung binnen 10 Tagen {p} % Skonto: Zahlbetrag {v} EUR", "Zahlbar bis 05.12.2026 mit {p} % Skonto: {v} EUR", "Bis 05.12.2026 abzgl. {p} % Skonto zu zahlen {v} EUR", "{p} % Skonto bis 05.12.2026\nZahlbetrag {v} EUR",
+                                              "Zahlbetrag {v} EUR bei {p} % Skonto", "Endpreis nach {p} % Skonto {v} EUR", "Überweisen Sie bis 05.12. unter Abzug von {p} % Skonto {v} EUR")]
+    assert [l for l in fine if alarm(l)] == []
+
+def test_unknown_amount_is_named(monkeypatch):
+    r = pdfrow(monkeypatch, more=["Hinweis der Buchhaltung 1.575,60 EUR"]); assert r["status"] == "ok" and "1.575,60" in r["message"] and "nicht in der XML" in r["message"]

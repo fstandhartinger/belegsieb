@@ -226,8 +226,10 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
         ask = ("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match")
         if part("diff"): R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + part("diff"), "The XML and the visible PDF contradict each other. " + part("diff"), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=ask)
         elif part("open"): R.add("xml", "warn", None, "Die Übereinstimmung von XML und PDF ist nicht gesichert. " + part("open"), "A match between XML and PDF is not established. " + part("open"), act=("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
-        elif same or seen: R.add("xml", "ok" if same else "info", xml["format"], " ".join(filter(None, (same and f"Im PDF unter gleicher Bezeichnung mit gleichem Wert wie in der XML gefunden: {same}.", seen and f"Auch im PDF gefunden, dort aber nicht eindeutig bezeichnet: {seen}."))),
-                                 " ".join(filter(None, (same and f"Found in the PDF under the same name with the same value as in the XML: {same}.", seen and f"Also found in the PDF, but not clearly named there: {seen}."))))
+        elif same or seen:
+            more = ", ".join(m(x) for x in res.get("extra", (0, 0, []))[2])
+            R.add("xml", "ok" if same else "info", xml["format"], " ".join(filter(None, (same and f"Im PDF unter gleicher Bezeichnung mit gleichem Wert wie in der XML gefunden: {same}.", seen and f"Auch im PDF gefunden, dort aber nicht eindeutig bezeichnet: {seen}.", more and f"Das PDF nennt außerdem Beträge, die nicht in der XML stehen: {more}. Bitte ansehen."))),
+                                 " ".join(filter(None, (same and f"Found in the PDF under the same name with the same value as in the XML: {same}.", seen and f"Also found in the PDF, but not clearly named there: {seen}.", more and f"The PDF also names amounts that are not in the XML: {more}. Please have a look."))))
         else: R.add("xml", "info", xml["format"], "Im sichtbaren PDF waren keine vergleichbaren Angaben lesbar.", "The visible PDF showed no comparable details.")
     if form: _format(R, form)
     # ---- second check of values captured by another tool
