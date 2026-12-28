@@ -41,7 +41,7 @@ QUAL = re.compile(r"(?:gesamt|total|summe|betrag|preis|price|\bsum\b)\w*\W+(?:\w
 NETT = re.compile(r"netto|\bnet\b|\b(?:ohne|exkl|excl|zzgl|zuzüglich|before|without|plus)[a-z]*\.?\s*(?:der |die |[\d.,]+\s*%\s*)?(?:ust|mwst|umsatz|mehrwert|steuer|vat|tax)", re.I)
 MONEY = r"((?:\d{1,3}(?:[.,' ]\d{3})+|\d+)[.,]\d{2})(?!\d|\s*%)"
 BASIS = re.compile(r"\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}?" + MONEY, re.I)
-BASE = re.compile(r"(?:\b(?:auf|von|vom|aus|of|on)\s+(?:[\wäöüß]+\s+){0,3}|\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}?)" + MONEY, re.I)
+BASE = re.compile(r"(?:\b(?:auf|von|vom|aus|of|on)[ \t]+(?:[a-zäöüß]+[ \t]+){0,3}|\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}?)" + MONEY, re.I)
 ONNET = re.compile(r"\b(?:auf|vom|von|on|of)\s+(?:den |das |dem |der |the )?(?:netto|net\b|warenwert)", re.I)
 SAVED = re.compile(r"(?:abzug|abzugsbetrag|abzgl\.?|abzüglich|ersparnis|nachlass|skontobetrag|minus|less|saving|deduction)\W*(?:EUR|€)?\W*$", re.I)
 # a condition ("bei Zahlung nach dem ...") is no instruction to pay
@@ -49,12 +49,14 @@ CONDITION = re.compile(r"\b(?:bei|nach|ab)\s+(?:zahlung|überweisung|fälligkeit
 PERCENT = re.compile(r"(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:%|prozent|percent)(?!\s*(?:mwst|ust|umsatz|mehrwert|vat|tax))", re.I)
 TERM = re.compile(r"(?:\btagen?|\bdays|monat\w*|\d{4})\s+(?:rein\s+)?net(?:to)?\W*(?:EUR|€)?\W*$|\bnet(?:to)?\s+\d+\s+(?:tage|days)\W*(?:EUR|€)?\W*$", re.I)
 # the start of another offer, another concession, the saving line of an offer
-OFFER = re.compile(r"\W*(?:alternativ|oder\b|bzw|stattdessen|or\b|instead)", re.I)
+OFFER = re.compile(r"\W*(?:alternativ\w*|oder\b|bzw\b\.?|stattdessen|or\b|instead|(?:variante|option|möglichkeit|stufe|angebot)(?:\s+\w{1,2})?\b|\d\.\s)", re.I)
+NEXT = re.compile(r"\s+(?=(?:alternativ|oder|bzw|stattdessen|or|instead|und|and)\b)|\s*[,;/|]\s+", re.I)
 OTHER = re.compile(r"rabatt|kulanz|nachlass|gutschrift|abschl", re.I)
+PAYABLE = re.compile(r"\W*(?:zahlbetrag|zu zahlen|zahlbar|amount payable|bitte überweisen)", re.I)
 SAVING = re.compile(r"\W*(?:abz|ersparnis|skontobetrag|nachlass|minus|less|saving)", re.I)
 BARE = re.compile(r"\W*(?:abzug|abzugsbetrag|abzgl|abzüglich|ersparnis|nachlass|minus|less|saving|deduction)\W*(?:EUR|€)?\W*", re.I)
 # "Skontobasis" alone on a line, its amount on the next one
-BASELINE = re.compile(r"[^\d\n]{0,20}\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}", re.I)
+BASELINE = re.compile(r"(?:" + OFFER.pattern + r")?[^\d\n]{0,20}\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}", re.I)
 # "vom Rechnungsbetrag:" names the base, it asks for no payment
 OFBASE = re.compile(r"\b(?:auf|von|vom|aus|of|on)\s+(?:den |das |dem |der |the )?[\wäöüß]*(?:betrag|summe|wert|preis|total|amount)\b", re.I)
 WHOLE = re.compile(PAYS + r"|endpreis|endbetrag|endsumme|saldo|rechnungsbetrag|rechnungssumme|zahlbetrag|zu zahlen|\bfinal|\bdue\b|payable", re.I)
@@ -68,10 +70,25 @@ def _signed(line, m):
     return -v if re.search(r"[-−–](?:€|EUR|\$)?\s?$", line[:m.start()]) and not re.search(r"\w[-−–]$", line[:m.start()]) or re.match(r"[-−](?!\w)", line[m.end():]) else v
 
 
-def _block(lines, i):
-    """Up to three lines before line i that belong to one offer: heading, base, period. An amount of another kind, another concession or another offer ends it."""
+def _offers(line):
+    """Two complete offers on one line ("2 % Skonto: 17,71 EUR oder 3 % Skonto: 26,56 EUR") become two lines."""
+    if len(PERCENT.findall(line)) < 2 or not SKONTO.search(line): return [line]
+    def full(t):
+        ends = [m.end(1) for m in BASE.finditer(t)]
+        return PERCENT.search(t) and any(m.end() not in ends and not UNIT.match(t, m.end()) for m in AMOUNT.finditer(t))
+    out, pos = [], 0
+    for m in NEXT.finditer(line):
+        left, right = line[pos:m.start()], line[m.end():]; amount = AMOUNT.search(right)
+        if full(left) and full(right) and (m.group().isspace() or PERCENT.search(right[:amount.start()])): out.append(left); pos = m.end()
+    return [t if SKONTO.search(t) else (h := OFFER.match(t)) and t[:h.end()] + " Skonto " + t[h.end():] or "Skonto " + t for t in out + [line[pos:]]]
+
+
+def _block(lines, i, taken=()):
+    """Up to three lines before line i that belong to one offer: heading, base, period. An amount of another kind, another concession, another offer or terms that belong to the amount above them (taken) end it."""
     out, own = [], SAVING.match(lines[i]) or SKONTO.search(lines[i]) and PERCENT.search(lines[i])
-    for l in [] if OFFER.match(lines[i]) else reversed(lines[max(0, i - 3):i]):
+    for j in [] if OFFER.match(lines[i]) else range(i - 1, max(-1, i - 4), -1):
+        l = lines[j]
+        if j in taken: break
         ends = [m.end(1) for m in BASE.finditer(l)]; saving = SAVING.match(l)
         if any(m.end() not in ends and not UNIT.match(l, m.end()) for m in AMOUNT.finditer(l)) and (own or not saving): break
         if OTHER.search(l) and not SKONTO.search(l): break
@@ -87,14 +104,17 @@ def _below(lines, i):
     for l in lines[i + 1:i + 3]:
         ends = [m.end(1) for m in BASE.finditer(l)]
         if OFFER.match(l) or OTHER.search(l) and not SKONTO.search(l) or any(m.end() not in ends and not UNIT.match(l, m.end()) for m in AMOUNT.finditer(l)): break
+        if PERCENT.search(l) and any(map(PERCENT.search, out)): break
         out.append(l)
     return "\n".join(out)
 
 
-def _amounts(lines):
+def _amounts(lines, totals=()):
     """[(role, amount, names a rate, label, line before it, line after it, lines before, lines after)]: a run of amounts without words between them is one table row, its name belongs to the last one."""
     out, amt = [], [bool(AMOUNT.search(l)) for l in lines]
+    taken = set()
     for i, l in enumerate(lines):
+        if amt[i] and not BASIS.search(l) and (SAVING.match(t := l[m.end():] if (m := OFFER.match(l)) else l) or SKONTO.search(l) or PAYABLE.match(t) and abs(_signed(l, AMOUNT.search(l))) not in totals) and not PERCENT.search(l + "\n" + _block(lines, i, taken)) and PERCENT.search(_below(lines, i)): taken.add(next(j for j in (i + 1, i + 2) if PERCENT.search(lines[j])))
         row, pos = [], 0
         for m in AMOUNT.finditer(l):
             if UNIT.match(l, m.end()) or re.fullmatch(r"[0-3]?\d\.[01]\d", m.group()) and l[m.end():m.end() + 1] == ".": continue      # a unit or a date like 05.12.
@@ -104,7 +124,7 @@ def _amounts(lines):
         # "Rechnungsbetrag" on one line and its amount alone on the next; columns of names followed by columns of amounts stay unnamed
         if len(row) == 1 and i and not amt[i - 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", l) and not (i + 1 < len(lines) and amt[i + 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", lines[i + 1])): row[0][0] = lines[i - 1]
         for n, (label, v, before, after) in enumerate(row):
-            prev, below = "" if n else _block(lines, i), "" if n + 1 < len(row) else _below(lines, i)
+            prev, below = "" if n else _block(lines, i, taken), "" if n + 1 < len(row) else _below(lines, i)
             if TERM.search(label): label, before, after, prev, below = "zu zahlen", "", "", "", ""       # "30 Tage netto" asks for the full amount
             r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label, before, after, prev, below))
     return out
@@ -166,9 +186,15 @@ def _iban(xi, vis, now):
 def _discount(w, label, before, after, prev, below, totals, net):
     """Cash discount at an amount. None = not about one, True = its base, ("ok", rate, base) = right as calculated that way, ("ok", None, None) = plausible, but no rate found,
     (rate, base, saving, payable) = as it should be, "?" = does not add up, but not sure enough to say how."""
-    near = after[:next((m.start() for m in AMOUNT.finditer(after) if not UNIT.match(after, m.end())), None)]      # up to the next amount
-    if not PERCENT.search("\n".join((prev, before + label + near))) and (SKONTO.search(label) or BARE.fullmatch(label)) and PERCENT.search(below): prev = below       # the terms follow the amount
+    label = label[m.end():] if (m := OFFER.match(label)) else label      # "Alternativ: Abzug" is a deduction like any other
+    first = False; near = after[:next((m.start() for m in AMOUNT.finditer(after) if not UNIT.match(after, m.end())), None)]      # up to the next amount
+    if not PERCENT.search("\n".join((prev, before + label + near))) and (SKONTO.search(label) or BARE.fullmatch(label)) and PERCENT.search(below): prev, first = below, True       # the terms follow the amount
     source = next((t for t in (label, before, prev, near) if SKONTO.search(t)), None)
+    if source is None and SAVED.search(label) and not OTHER.search(label) and SKONTO.search(below) and totals and w <= max(totals) / 10: return "ok", None, None      # not clear whose deduction it is: named to the reader
+    if totals and not PERCENT.search(before + label + near) and PAYABLE.match(label) and SKONTO.search(below) and (p := PERCENT.search(below)):      # "Zahlbetrag 867,65" above its terms; if it does not fit it is read like any other total
+        r = Decimal(p[1].replace(",", ".")) / 100; b = next((abs(money(x)) for x in BASE.findall(below)[:1]), None)
+        for t in totals:
+            if w == t - ((b or t) * r).quantize(C, ROUND_HALF_UP): return "ok", r, b or t
     if source is None or not totals: return None
     cent = lambda x: x.quantize(C, ROUND_HALF_UP); line = before + label + near; asks = CONDITION.sub(" ", OFBASE.sub(" ", label))
     own, saved, pays = SKONTO.search(label), SAVED.search(label), FINAL.search(asks) or QUAL.search(asks)
@@ -180,7 +206,7 @@ def _discount(w, label, before, after, prev, below, totals, net):
         return "?" if own or saved else None
     # the base: named in the line, in the lines before or after it, else the invoice total
     behind = next((m for m in BASE.finditer(after) if m.start(1) == len(near)), None) if own or SKONTO.search(near) else None
-    here = [behind[1]] if behind else BASE.findall(before)[-1:]; there = BASE.findall(prev)[-1:] or BASIS.findall(below)[:1]
+    here = [behind[1]] if behind else BASE.findall(before)[-1:]; there = BASE.findall(prev)[:1] if first else BASE.findall(prev)[-1:] or BASIS.findall(below)[:1]
     base = [abs(money(x)) for x in here or there] or ([abs(net)] if net and ONNET.search(line + prev) else [])
     for b in base or totals:
         save = cent(b * rate); left = {t - save for t in totals} | ({cent(b * (1 - rate))} if b in totals else set())      # a named base is not the amount to pay
@@ -194,11 +220,12 @@ def _discount(w, label, before, after, prev, below, totals, net):
 def compare(xml, vis, text):
     lines = [c for l in text.splitlines() for c in (CLAUSE.split(l) if PAST.search(l) else re.split(r";\s", l)) if c and c.strip()]
     lines = [l + " " + lines[i + 1].strip() if BASELINE.fullmatch(l) and i + 1 < len(lines) and re.fullmatch(r"\W*(?:EUR|€)?\s*" + AMOUNT.pattern + r"\s*(?:EUR|€)?\W*", lines[i + 1]) else l for i, l in enumerate(lines) if not (i and BASELINE.fullmatch(lines[i - 1]) and re.fullmatch(r"\W*(?:EUR|€)?\s*" + AMOUNT.pattern + r"\s*(?:EUR|€)?\W*", l))]
+    lines = [o for l in lines for o in _offers(l)]
     gone = lambda l: PAST.search(FIXED.sub(" ", l)); now, past = [l for l in lines if not gone(l)], [l for l in lines if gone(l)]
-    res, a = {}, _amounts(now); old = [r[1] for r in _amounts(past)]; credit = xml.get("type") in ("381", "384", "389")
+    totals = list(dict.fromkeys(abs(x) for x in (xml["gross"], xml.get("payable")) if x))
+    res, a = {}, _amounts(now, totals); old = [r[1] for r in _amounts(past)]; credit = xml.get("type") in ("381", "384", "389")
     of = lambda *r: [x[1] for x in a if x[0] in r]
     net, gross, due = xml["net"], xml["gross"], xml.get("payable")
-    totals = list(dict.fromkeys(abs(x) for x in (gross, due) if x))
     cash = lambda r: _discount(abs(r[1]), *r[3:], totals, net)
     fits = lambda s: s is True or bool(s) and s[0] == "ok"
     a = [r for r in a if not SKONTO.search(r[3]) and not fits(cash(r))]      # an amount with a cash discount is never read as the total itself
@@ -218,7 +245,7 @@ def compare(xml, vis, text):
     final, rate = {abs(x) for x in (gross, due) if x is not None}, {abs(t["base"] + t["tax"]) for t in xml.get("taxes") or [] if t.get("base") is not None and t.get("tax") is not None}
     big = min([abs(x) for x in (net, gross, due) if x] or [Decimal(0)]) / 2
     extra, terms = [], []
-    for r in _amounts([l for l in lines if not OLD.search(l)]):
+    for r in _amounts([l for l in lines if not OLD.search(l)], totals):
         role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label); final_name = FINAL.search(label) or QUAL.search(label) and not nett
         saving = cash(r)
         if saving and saving is not True and fits(saving): terms.append((w,) + saving[1:])

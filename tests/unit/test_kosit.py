@@ -417,3 +417,21 @@ def test_cash_discount_is_never_silent(monkeypatch):
     s, m = note("2 % Skonto", "Abzug 29,51 EUR"); assert s == "info" and "2 % auf 1.475,60 EUR: 29,51 EUR passt" in m
     assert "nicht nachgerechnet: 20,00 EUR" in note("Skontobetrag 20,00 EUR")[1] and "Ein Betrag dazu wurde nicht" in note("2 % Skonto innerhalb von 10 Tagen")[1]
     assert note() is None
+
+OFFERS = ["{p} % Skonto auf {b} EUR: Abzug {s} EUR", "Abzug {s} EUR ({p} % Skonto auf {b} EUR)", "{p} % Skonto, Skontobasis {b} EUR: Abzug {s} EUR", "Abzug {s} EUR|{p} % Skonto auf {b} EUR", "{p} % Skonto auf {b} EUR|Abzug {s} EUR", "Skontobetrag {s} EUR|{p} % auf {b} EUR", "Skontobasis|{b} EUR|{p} % Skonto: Abzug {s} EUR"]
+def test_two_offers_in_any_layout():
+    from itertools import product
+    bad = lambda t: any(v in ("open", "diff", "skonto") for v in roles((), t.split("|")).values()); sums = {"885,36": ("17,71", "26,56"), "744,00": ("14,88", "22,32")}; missed, false = [], []
+    for one, two, join, b1, b2 in product(OFFERS, OFFERS, (" oder ", ", ", "|Alternativ: ", "|Variante 2: ", "|"), sums, sums):
+        if "|" not in join and "|" in one + two: continue
+        l = lambda x, y: one.format(p=2, b=b1, s=x) + join + two.format(p=3, b=b2, s=y); x, y = sums[b1][0], sums[b2][1]
+        if bad(l(x, y)): false.append(l(x, y))
+        missed += [t for t in (l("14,88" if x == "17,71" else "17,71", y), l(x, "22,32" if y == "26,56" else "26,56")) if not bad(t)]
+    assert missed == [] and false == []
+    assert hybrid.compare({"number": None, "net": None, "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), "Reparatur: Abzug 10,00 EUR\n2 % Skonto")["terms"][2] == [(Decimal("10.00"), None, None)]
+
+def test_amount_to_pay_above_its_terms():
+    bad = lambda *l: any(v in ("open", "diff", "skonto") for v in roles((), l).values()); T = "{} % Skonto bei Zahlung innerhalb von 10 Tagen"
+    for head in ((), ("5 Tage 2 % Skonto", "Skontobetrag 17,71 EUR"), ("Zahlbetrag 867,65 EUR", T.format(2))):
+        for link in ("", "Alternativ: ", "oder "): assert not bad(*head, link + "Zahlbetrag 858,80 EUR", T.format(3)) and bad(*head, link + "Zahlbetrag 858,81 EUR", T.format(3)) and (bad(*head, link + "Zahlbetrag 867,65 EUR", T.format(3)) or len(head) == 2 and "Tage 2" in head[0] and not link)
+    assert not bad("Zahlbetrag 885,36 EUR", T.format(2)) and bad("Rechnungsbetrag 867,65 EUR", T.format(2))
