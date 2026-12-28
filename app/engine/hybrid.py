@@ -91,6 +91,7 @@ def _amounts(lines):
         for n, (label, v, tail) in enumerate(row):
             near = min((abs(i - t) for t in terms), default=9) < (7 if FINAL.search(label) else 4); full = _full(label, tail, n + 1 == len(row))
             if full: near, label = 0, FULL.sub(" ", label)
+            elif re.match(r"\s*(?:EUR|€)?\s*(?:bei|mit|nach|inkl\.?|with|after)\s+(?:abzug von\s+)?(?:\d+(?:[.,]\d+)?\s*%\s*)?(?:skonto|cash discount)", tail, re.I): label += " mit Skonto "       # "867,65 EUR bei 2 % Skonto"
             if full and not WORD.search(CUR.sub("", label)): label = "zu zahlen"
             if TERM.search(label): label, near = "zu zahlen", near and "due"       # "30 Tage netto" asks for the full amount
             r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label, near, i))
@@ -160,8 +161,12 @@ def _discount(w, label, near, line, totals, net):
     if bare and not SKONTO.search(line) and w > max(totals) / 10: return None      # an amount without any name is treated like everywhere else
     if not SKONTO.search(line) and not bare and not re.search(r"abz|abschl|ersparnis|nachlass|minus|less|saving|deduction", label, re.I) and not FINAL.search(label) and not BASE.search(label): return None
     name = re.sub(r"\b(?:auf|von|vom|aus|of|on)\s+(?:(?:d[a-z]{2}|the)\s+)?[a-zäöüß-]+", " ", CONDITION.sub(" ", label), flags=re.I)      # "2 % Skonto vom Rechnungsbetrag" names no total
-    fits = w <= max(totals) / 10 and not FINAL.search(name) and not re.search(r"(?:summe|betrag|gesamt|total|amount|price|preis)\w*\W+(?:nach|abz|after|less)", name, re.I) or min(totals) * 89 / 100 <= w <= max(totals) or BASE.search(label) and w <= max(totals) or net and NETT.search(line) and abs(net) * 89 / 100 <= w < abs(net)
-    return True if fits else False if SKONTO.search(line) or FINAL.search(name) else None
+    pays = FINAL.search(name) or re.search(r"(?:summe|betrag|gesamt|total|amount|price|preis)\w*\W+(?:nach|abz|after|less)", name, re.I)
+    # a reduced payment is only left alone when the word Skonto belongs to it on the same line; "2 % Skonto bis 5.12., danach ..." is the full amount again
+    tied = SKONTO.search(line) and not pays and (bare and "=" in label or "%" in INCL.sub(" ", label)) or (m := SKONTO.search(label)) and not re.search(r"\b(?:danach|dann|ansonsten|sonst|später|thereafter|otherwise|then)\b", label[m.end():], re.I)
+    reduced = min(totals) * 89 / 100 <= w <= max(totals) or net and NETT.search(line) and abs(net) * 89 / 100 <= w < abs(net)
+    if w <= max(totals) / 10 and not pays or reduced and tied or w <= max(totals) and BASE.search(label) and not pays: return True
+    return False if pays or SKONTO.search(line) or re.search(r"abz|ersparnis|nachlass|minus|less|saving|deduction", label, re.I) else None
 
 
 def compare(xml, vis, text):
@@ -193,8 +198,6 @@ def compare(xml, vis, text):
         fits = _discount(w, label, r[4], current[r[5]], totals, net)
         if fits is not None:
             quote.add(r[5])
-            # an amount to pay that differs from the XML is only left alone when its own line ties it to the discount
-            if fits and FINAL.search(CONDITION.sub(" ", label)) and not re.search(r"%|\bnach abzug|after deduction", label + current[r[5]], re.I) and not SKONTO.search(FULL.sub(" ", label + " " + current[r[5]])): fits = False
             if not fits and (w not in explained or SKONTO.search(current[r[5]])): res["payable" if due is not None else "gross"] = ("open", v)
             continue
         if PRICE.search(label) and not re.search(r"gesamt|end|total", label, re.I) or SUB.search(label) and (not final_name or w in explained): continue

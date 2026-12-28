@@ -312,14 +312,14 @@ def test_wording_more():
 def test_discount_in_the_pdf_is_quoted_only():
     """Wording of a cash discount is free text: never confirmed, never a reason to block."""
     state = lambda *l: roles((), l)
-    for l in (("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR",), ("2 % Skonto auf 744,00 EUR: Abzug 17,71 EUR",), ("Zahlbetrag 867,65 EUR abzgl. 2 % Skonto vom Rechnungsbetrag netto",), ("Zahlbetrag 870,48 EUR nach Abzug", "2 % Skonto bei Zahlung innerhalb von 10 Tagen", "Skontobasis: Nettobetrag"),
-              ("Abzug 10,00 EUR", "Basis netto", "2 % Skonto"), ("Skonto 2 % vom Rechnungsbetrag: 17,71 EUR",), ("2 % Skonto auf den Gesamtbetrag 17,71 EUR",), ("Skontofähiger Betrag 700,00 EUR",), ("Skontobasis", "700,00 EUR", "3 % Skonto"), ("2 % cash discount within 10 days: 867.65 EUR",), ("3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 867,65 EUR",), ("2 % Skonto", "Endbetrag nach Abzug 867,65 EUR")):
+    for l in (("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR",), ("2 % Skonto auf 744,00 EUR: Abzug 17,71 EUR",), ("Zahlbetrag 867,65 EUR bei 2 % Skonto vom Rechnungsbetrag netto",), ("Zahlbetrag nach Skonto 870,48 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen", "Skontobasis: Nettobetrag"),
+              ("Abzug 10,00 EUR", "Basis netto", "2 % Skonto"), ("Skonto 2 % vom Rechnungsbetrag: 17,71 EUR",), ("2 % Skonto auf den Gesamtbetrag 17,71 EUR",), ("Skontofähiger Betrag 700,00 EUR",), ("Skontobasis", "700,00 EUR", "3 % Skonto"), ("2 % cash discount within 10 days: 867.65 EUR",), ("3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 867,65 EUR",), ("2 % Skonto", "Endbetrag nach Skonto 867,65 EUR")):
         r = state(*l); assert r.pop("terms") == "terms" and not {"open", "diff"} & set(r.values()), (l, r)
     # far outside of what a discount can be: have a look, but no contradiction
     for l in (("2 % Skonto: Zahlbetrag 600,00 EUR",), ("2 % Skonto", "Zahlbetrag 985,36 EUR"), ("2 % Skonto: Abzug 141,36 EUR",), ("10 Tage 2 % Skonto, 30 Tage netto 985,36 EUR",), ("Zahlbetrag 500,00 EUR", "2 % Skonto")):
         r = state(*l); assert "open" in r.values() and "diff" not in r.values(), (l, r)
     # an amount to pay that differs and is tied to the discount by another line only: have a look
-    for l in (("Zahlbetrag 867,65 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen"), ("2 % Skonto bis 05.12.2026", "Zahlbetrag 867,65 EUR"), ("30 Tage netto", "Zahlbetrag 885,35 EUR", "2 % Skonto bis 05.12.2026"), ("Zahlbetrag 867,65 EUR", "30 Tage netto", "2 % Skonto bis 05.12.2026")):
+    for l in (("Zahlbetrag 867,65 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen"), ("2 % Skonto bis 05.12.2026", "Zahlbetrag 867,65 EUR"), ("30 Tage netto", "Zahlbetrag 885,35 EUR", "2 % Skonto bis 05.12.2026"), ("Zahlbetrag 867,65 EUR inkl. 19 % MwSt", "2 % Skonto"), ("2 % Skonto", "Abzug 100,00 EUR"), ("Abzug 88,54 EUR", "2 % Skonto"), ("Zahlbetrag nach Abzug der Anzahlung 867,65 EUR", "2 % Skonto"), ("Zahlbetrag 867,65 EUR, 2 % Skonto möglich",), ("2 % Skonto bis 05.12.2026, danach Zahlbetrag 867,65 EUR",), ("Der Zahlbetrag von 867,65 EUR ist fällig", "2 % Skonto"), ("Bei Zahlung bis 05.12.2026: Zahlbetrag 867,65 EUR", "2 % Skonto"), ("Zahlbetrag 867,65 EUR", "30 Tage netto", "2 % Skonto bis 05.12.2026")):
         r = state(*l); assert r["payable"] == "open" and "diff" not in r.values(), (l, r)
     # the invoice total itself stays a contradiction, whatever stands below it
     assert "diff" in roles(("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag 867,65 EUR"), ["2 % Skonto bei Zahlung innerhalb von 10 Tagen"]).values()
@@ -357,5 +357,5 @@ def test_full_payment_words_around_the_amount():
               "Amount due {} without deduction", "Amount payable {} in full", "Zu zahlen {} abzugsfrei", "Zahlbetrag ohne Abzug {}", "Zahlbetrag {} rein netto", "Bitte überweisen Sie {} ohne Abzüge", "Zahlbetrag {} (ohne Skontoabzug)"):
         assert not bad(t.format("885,36 EUR")), t
         for x in ("867,65 EUR", "885,35 EUR", "985,36 EUR"): assert bad(t.format(x)), (t, x)
-    for t in ("Bei Zahlung bis 05.12.2026: 867,65 EUR, 30 Tage netto", "2 % Skonto bis 05.12.2026: 867,65 EUR, danach ohne Abzug", "Zahlbetrag 867,65 EUR mit 2 % Skonto, nach 30 Tagen ohne Abzug", "Bis 05.12.2026 mit 2 % Skonto 867,65 EUR, bis 25.12.2026 ohne Abzug 885,36 EUR", "Abzug 17,71 EUR|30 Tage ohne Abzug"):
+    for t in ("2 % Skonto bis 05.12.2026: 867,65 EUR, danach ohne Abzug", "Zahlbetrag 867,65 EUR mit 2 % Skonto, nach 30 Tagen ohne Abzug", "Bis 05.12.2026 mit 2 % Skonto 867,65 EUR, bis 25.12.2026 ohne Abzug 885,36 EUR", "Abzug 17,71 EUR|30 Tage ohne Abzug"):
         assert not bad(t), t
