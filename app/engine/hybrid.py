@@ -152,7 +152,7 @@ def compare(xml, vis, text):
     net, gross, due = xml["net"], xml["gross"], xml.get("payable")
     totals = lambda r: list(dict.fromkeys(abs(x) for x in ((net,) if NETT.search(r[3]) else (gross, due)) if x))
     cash = lambda r: _discount(abs(r[1]), r[3], r[4], totals(r))
-    term = lambda r: abs(r[1]) in {abs(x) for x in (gross, due) if x is not None} and re.search(r"\btagen?\b|\bbis\b|zahlbar|\bdays\b", r[3], re.I)      # "30 Tage netto" means without deduction
+    term = lambda r: abs(r[1]) in {abs(x) for x in (gross, due) if x is not None} and re.search(r"(?:\btagen?\b|\bbis\b|zahlbar|\bdays\b).*(?:netto|\bnet|ohne abzug)\W*$", r[3], re.I)      # "30 Tage netto" means without deduction
     a = [r for r in a if not SKONTO.search(r[3]) and cash(r) is not True and not term(r)]      # an amount with a cash discount is never read as the total itself
     if xml["number"]: res["number"] = _number(xml["number"], vis["number"], now, past)
     # the reading of the whole page only counts when that amount is printed and is not simply another amount of this invoice
