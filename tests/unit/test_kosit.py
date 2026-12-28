@@ -422,7 +422,7 @@ OFFERS = ["{p} % Skonto auf {b} EUR: Abzug {s} EUR", "Abzug {s} EUR ({p} % Skont
 def test_two_offers_in_any_layout():
     from itertools import product
     bad = lambda t: any(v in ("open", "diff", "skonto") for v in roles((), t.split("|")).values()); sums = {"885,36": ("17,71", "26,56"), "744,00": ("14,88", "22,32")}; missed, false = [], []
-    for one, two, join, b1, b2 in product(OFFERS, OFFERS, (" oder ", ", ", "|Alternativ: ", "|Variante 2: ", "|"), sums, sums):
+    for one, two, join, b1, b2 in product(OFFERS, OFFERS, (" oder ", " Variante 2: ", " ", ", ", "|Alternativ: ", "|Variante 2: ", "|"), sums, sums):
         if "|" not in join and "|" in one + two: continue
         l = lambda x, y: one.format(p=2, b=b1, s=x) + join + two.format(p=3, b=b2, s=y); x, y = sums[b1][0], sums[b2][1]
         if bad(l(x, y)): false.append(l(x, y))
@@ -435,3 +435,19 @@ def test_amount_to_pay_above_its_terms():
     for head in ((), ("5 Tage 2 % Skonto", "Skontobetrag 17,71 EUR"), ("Zahlbetrag 867,65 EUR", T.format(2))):
         for link in ("", "Alternativ: ", "oder "): assert not bad(*head, link + "Zahlbetrag 858,80 EUR", T.format(3)) and bad(*head, link + "Zahlbetrag 858,81 EUR", T.format(3)) and (bad(*head, link + "Zahlbetrag 867,65 EUR", T.format(3)) or len(head) == 2 and "Tage 2" in head[0] and not link)
     assert not bad("Zahlbetrag 885,36 EUR", T.format(2)) and bad("Rechnungsbetrag 867,65 EUR", T.format(2))
+
+NET_WORDS = ['vom Rechnungsbetrag netto','vom Rechnungsbetrag (netto)','vom Netto-Rechnungsbetrag','auf den Nettobetrag','auf den Nettowarenwert','auf Netto','auf den Betrag ohne MwSt.','vom Rechnungsbetrag ohne Umsatzsteuer','auf den Gesamtbetrag vor Steuern','vom Betrag exkl. USt','auf den Rechnungsbetrag zzgl. MwSt.','of the net amount','on the amount excluding VAT','auf den Warenwert','auf die Nettosumme','vom Gesamtbetrag netto','auf Nettobasis','(Skontobasis: Nettobetrag)','(Basis netto)']
+GROSS_WORDS = ['vom Rechnungsbetrag','auf den Gesamtbetrag','vom Bruttobetrag','auf die Rechnungssumme','vom Endbetrag','auf den Rechnungsbetrag inkl. MwSt.','of the invoice total','on the total amount','','auf den Zahlbetrag','vom Rechnungsbetrag brutto','innerhalb von 10 Tagen']
+SAVE_FORMS = ['2 % Skonto {n}|Abzug {s} EUR','2 % Skonto {n}: Abzug {s} EUR','Skonto 2 % {n}: {s} EUR','2 % Skonto {n}|bei Zahlung innerhalb von 10 Tagen|Abzug {s} EUR','Abzug {s} EUR|2 % Skonto {n}','Skontobetrag {s} EUR (2 % {n})','2 % Skonto {n} = {s} EUR']
+PAY_FORMS = ['2 % Skonto {n}|Zahlbetrag {s} EUR','2 % Skonto {n}: Zahlbetrag {s} EUR','Zahlbetrag {s} EUR (2 % Skonto {n})','2 % Skonto {n}, zu zahlen {s} EUR','Zahlbetrag nach Abzug von 2 % Skonto {n}: {s} EUR','2 % Skonto {n}|Zahlbar bis 05.12.2026: {s} EUR']
+def test_base_named_in_words():
+    bad = lambda t, n, s: any(v in ("open", "diff", "skonto") for v in roles((), t.format(n=n, s=s).split("|")).values()); missed, false = [], []
+    for words, forms, right, wrong in ((NET_WORDS, SAVE_FORMS, "14,88", ["17,71"]), (GROSS_WORDS, SAVE_FORMS, "17,71", ["14,88"]), (NET_WORDS, PAY_FORMS, "870,48", ["867,65", "729,12"]), (GROSS_WORDS, PAY_FORMS, "867,65", ["870,48"])):
+        for n in words:
+            for t in forms: false += [(t, n)] if bad(t, n, right) else []; missed += [(t, n, w) for w in wrong if not bad(t, n, w)]
+    assert missed == [] and false == []
+
+def test_unknown_base_is_not_confirmed():
+    for n in ("auf den Lohnanteil", "auf Materialkosten", "(netto)"):
+        t = f"2 % Skonto {n}\nAbzug 17,71 EUR"
+        assert hybrid.compare({"number": None, "net": Decimal("744"), "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), t)["terms"][2] == [(Decimal("17.71"), None, None)]

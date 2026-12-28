@@ -42,15 +42,17 @@ NETT = re.compile(r"netto|\bnet\b|\b(?:ohne|exkl|excl|zzgl|zuzüglich|before|wit
 MONEY = r"((?:\d{1,3}(?:[.,' ]\d{3})+|\d+)[.,]\d{2})(?!\d|\s*%)"
 BASIS = re.compile(r"\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}?" + MONEY, re.I)
 BASE = re.compile(r"(?:\b(?:auf|von|vom|aus|of|on)[ \t]+(?:[a-zäöüß]+[ \t]+){0,3}|\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}?)" + MONEY, re.I)
-ONNET = re.compile(r"\b(?:auf|vom|von|on|of)\s+(?:den |das |dem |der |the )?(?:netto|net\b|warenwert)", re.I)
+# a base named in words: net, or something that is not simply the invoice total ("auf den Lohnanteil")
+ONNET = re.compile(r"\b(?:auf|vom|von|on|of)\s+(?:[a-zäöüß-]+[ \t(]+){0,4}?(?:[a-zäöüß-]*netto|net\b|warenwert|(?:ohne|exkl|excl|vor|before|without|zzgl)[a-z]*\.?\s+(?:[a-z]+\.?\s+)?(?:mwst|ust|umsatz|mehrwert|steuer|vat|tax))|\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage|basis|grundlage)[^\d\n]{0,30}\b(?:netto|net\b|warenwert)", re.I)
+ONPART = re.compile(r"\b(?:auf|vom|von|on|of)[ \t]+(?:(?:den|das|dem|der|die|alle|the|unseren?)[ \t]+)?(?!gesamt|rechnung|brutto|end|zahl|total|invoice|gross|full|amount|betrag|summe|tag|day|woche|week|receipt|issue|erhalt|den\b|das\b|dem\b|der\b|die\b|the\b|unser|alle\b)[a-zäöüß-]{3,}", re.I)
 SAVED = re.compile(r"(?:abzug|abzugsbetrag|abzgl\.?|abzüglich|ersparnis|nachlass|skontobetrag|minus|less|saving|deduction)\W*(?:EUR|€)?\W*$", re.I)
 # a condition ("bei Zahlung nach dem ...") is no instruction to pay
 CONDITION = re.compile(r"\b(?:bei|nach|ab)\s+(?:zahlung|überweisung|fälligkeit)\b|\bpayment\b", re.I)
 PERCENT = re.compile(r"(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:%|prozent|percent)(?!\s*(?:mwst|ust|umsatz|mehrwert|vat|tax))", re.I)
 TERM = re.compile(r"(?:\btagen?|\bdays|monat\w*|\d{4})\s+(?:rein\s+)?net(?:to)?\W*(?:EUR|€)?\W*$|\bnet(?:to)?\s+\d+\s+(?:tage|days)\W*(?:EUR|€)?\W*$", re.I)
 # the start of another offer, another concession, the saving line of an offer
-OFFER = re.compile(r"\W*(?:alternativ\w*|oder\b|bzw\b\.?|stattdessen|or\b|instead|(?:variante|option|möglichkeit|stufe|angebot)(?:\s+\w{1,2})?\b|\d\.\s)", re.I)
-NEXT = re.compile(r"\s+(?=(?:alternativ|oder|bzw|stattdessen|or|instead|und|and)\b)|\s*[,;/|]\s+", re.I)
+OFFER = re.compile(r"\W*(?:alternativ\w*|wahlweise|ersatzweise|oder\b|bzw\b\.?|stattdessen|or\b|instead|(?:variante|option|möglichkeit|stufe|angebot)(?:\s+\w{1,2})?\b|\d\.\s)", re.I)
+NEXT = re.compile(r"\s+(?=" + OFFER.pattern[3:] + r"|(?:und|and)\b)|\s*[,;/|]\s+|(?:(?<=EUR)|(?<=[€)])|(?<=[.,]\d\d)(?!\s*(?:EUR|€|%)))\s+", re.I)
 OTHER = re.compile(r"rabatt|kulanz|nachlass|gutschrift|abschl", re.I)
 PAYABLE = re.compile(r"\W*(?:zahlbetrag|zu zahlen|zahlbar|amount payable|bitte überweisen)", re.I)
 SAVING = re.compile(r"\W*(?:abz|ersparnis|skontobetrag|nachlass|minus|less|saving)", re.I)
@@ -58,7 +60,8 @@ BARE = re.compile(r"\W*(?:abzug|abzugsbetrag|abzgl|abzüglich|ersparnis|nachlass
 # "Skontobasis" alone on a line, its amount on the next one
 BASELINE = re.compile(r"(?:" + OFFER.pattern + r")?[^\d\n]{0,20}\b(?:skontobasis|skontofähig|skontierbar|bemessungsgrundlage)[^\d\n]{0,30}", re.I)
 # "vom Rechnungsbetrag:" names the base, it asks for no payment
-OFBASE = re.compile(r"\b(?:auf|von|vom|aus|of|on)\s+(?:den |das |dem |der |the )?[\wäöüß]*(?:betrag|summe|wert|preis|total|amount)\b", re.I)
+OFBASE = re.compile(r"\b(?:auf|von|vom|aus|of|on)\s+(?:(?:den|das|dem|der|die|the)\s+)?(?:[a-zäöüß-]+[ (]+){0,2}?[a-zäöüß-]*(?:betrag|summe|wert|preis|total|amount|netto[a-z]*)\b(?:[ (]+(?:netto|brutto|net|gross|(?:inkl|incl|einschl|ohne|exkl|excl|zzgl|vor|before|without)[^:=,\d]*)\)?)?", re.I)
+TERMNET = re.compile(r"(?:tagen?|days|monat\w*|\d{4})[\s,]+(?:rein\s+)?net(?:to)?\b|\bnet(?:to)?\s+(?:\d+|kasse)", re.I)
 WHOLE = re.compile(PAYS + r"|endpreis|endbetrag|endsumme|saldo|rechnungsbetrag|rechnungssumme|zahlbetrag|zu zahlen|\bfinal|\bdue\b|payable", re.I)
 PRICE = re.compile(r"(?:einzel|stück|listen|netto|brutto|grund|unit|list)[\s-]*(?:preis|price)", re.I)
 WORD, CUR = re.compile(r"[A-Za-zÄÖÜäöü]{2}"), re.compile(r"EUR|CHF|USD|GBP")
@@ -197,9 +200,11 @@ def _discount(w, label, before, after, prev, below, totals, net):
             if w == t - ((b or t) * r).quantize(C, ROUND_HALF_UP): return "ok", r, b or t
     if source is None or not totals: return None
     cent = lambda x: x.quantize(C, ROUND_HALF_UP); line = before + label + near; asks = CONDITION.sub(" ", OFBASE.sub(" ", label))
+    if SAVED.search(label) and PERCENT.search(label): asks = re.split(r"[:=]", asks)[-1]
     own, saved, pays = SKONTO.search(label), SAVED.search(label), FINAL.search(asks) or QUAL.search(asks)
     if source is prev and not BARE.fullmatch(label): saved = None       # "Sondernachlass" below the payment terms is another matter
-    if re.search(r"skontofähig|skontierbar|skontobasis|bemessungsgrundlage", label, re.I) or re.search(r"\b(?:auf|vom|aus|on)(?:\s+[\wäöüß]+){0,3}\W*$|%\s*(?:skonto\s+)?(?:von|of)\W*$", label, re.I) and SKONTO.search(before + label): return True if w <= max(totals) else "?"
+    result = PERCENT.search(label) and (saved or re.search(r"=\W*$", label) or (w <= max(totals) / 10 or pays or re.search(r":\W*$", label)) and w not in totals and w != abs(net or 0) and not AMOUNT.search(after))       # "2 % Skonto vom Rechnungsbetrag: 17,71" ends with the discount, "2 % Skonto auf 744,00" with the base
+    if not result and (re.search(r"skontofähig|skontierbar|skontobasis|bemessungsgrundlage", label, re.I) or re.search(r"\b(?:auf|vom|aus|on)(?:\s+[\wäöüß]+){0,3}\W*$|%\s*(?:skonto\s+)?(?:von|of)\W*$", label, re.I) and SKONTO.search(before + label)): return True if w <= max(totals) else "?"
     rate = next((Decimal(x[-1].replace(",", ".")) / 100 for x in (PERCENT.findall(t) for t in (label, near, before, prev)) if x), None)
     if rate is None:
         if any(b - cent(b / 10) <= w < b for b in totals) and not saved or w <= cent(max(totals) / 10) and not pays: return "ok", None, None
@@ -210,8 +215,10 @@ def _discount(w, label, before, after, prev, below, totals, net):
     base = [abs(money(x)) for x in here or there] or ([abs(net)] if net and ONNET.search(line + prev) else [])
     for b in base or totals:
         save = cent(b * rate); left = {t - save for t in totals} | ({cent(b * (1 - rate))} if b in totals else set())      # a named base is not the amount to pay
-        if NETT.search(label) and net and w == abs(net) - cent(abs(net) * rate) and not saved: return "ok", rate, abs(net)
-        if w in left and not saved or w == save and not pays: return "ok", rate, b
+        if NETT.search(ONNET.sub(" ", OFBASE.sub(" ", label))) and net and w == abs(net) - cent(abs(net) * rate) and not saved: return "ok", rate, abs(net)
+        if w in left and not saved or w == save and not pays:
+            loose = TERMNET.sub(" ", line + "\n" + prev)      # "2 % Skonto (netto)", "auf den Lohnanteil": the total is not certain to be the base
+            return ("ok", rate, b) if base or not (NETT.search(loose) or ONPART.search(loose)) else ("ok", None, None)
     if not (own or saved or source is prev and CONDITION.search(label) or behind and SKONTO.search(near) or source is before and (base or PERCENT.search(label))): return None
     if source is prev or not PERCENT.search(line) or base and not here or len(set(PERCENT.findall(line))) > 1 or NETT.search(label): return "?"
     b = (base or totals)[0]; return rate, b, cent(b * rate), totals[0] - cent(b * rate)
