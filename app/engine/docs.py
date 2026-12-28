@@ -1,0 +1,211 @@
+"""Turn an uploaded file into plain text plus structured e-invoice fields. Nothing is written to persistent disk."""
+import asyncio, os, re, resource, sys
+from decimal import Decimal, InvalidOperation
+from defusedxml import ElementTree as ET
+
+MAX_BYTES = 8 * 1024 * 1024
+MAX_PAGES, OCR_PAGES = 20, 3
+_ocr_slot = asyncio.Semaphore(1)
+
+
+class DocError(Exception):
+    def __init__(self, code): super().__init__(code); self.code = code
+
+
+def _limits():
+    resource.setrlimit(resource.RLIMIT_CPU, (25, 25))
+    resource.setrlimit(resource.RLIMIT_AS, (900 * 1024 * 1024,) * 2)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+async def _run(args, data, timeout=30, env=None):
+    p = await asyncio.create_subprocess_exec(*args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                             stderr=asyncio.subprocess.DEVNULL, preexec_fn=_limits,
+                                             env={"PATH": os.environ.get("PATH", ""), "LC_ALL": "C.UTF-8", "OMP_THREAD_LIMIT": "1", **(env or {})})
+    try:
+        out, _ = await asyncio.wait_for(p.communicate(data), timeout)
+    except asyncio.TimeoutError:
+        p.kill(); await p.wait(); raise DocError("timeout")
+    return p.returncode, out
+
+
+async def ocr_image(data):
+    async with _ocr_slot:
+        rc, out = await _run(["tesseract", "stdin", "stdout", "-l", "deu+eng", "--psm", "4"], data, 40)
+    if rc != 0: raise DocError("unreadable")
+    return out.decode("utf-8", "replace")
+
+
+async def pdf_text(data):
+    rc, out = await _run(["pdftotext", "-layout", "-nopgbrk", "-l", str(MAX_PAGES), "-", "-"], data, 20)
+    if rc == 1: raise DocError("pdf_broken")
+    if rc == 3: raise DocError("pdf_locked")
+    if rc != 0: raise DocError("pdf_broken")
+    return out.decode("utf-8", "replace")
+
+
+async def load(name, data):
+    """-> dict(text, xml_fields, kind, ocr)"""
+    if len(data) > MAX_BYTES: raise DocError("too_big")
+    if not data.strip(): raise DocError("empty")
+    head = data[:1024].lstrip(b"\xef\xbb\xbf \r\n\t")
+    if b"%PDF-" in data[:1024]:
+        text = await pdf_text(data)
+        rc, xml = await _run([sys.executable, "-I", os.path.join(os.path.dirname(__file__), "pdfxml.py")], data, 15)
+        fields = parse_xml(xml) if rc == 0 and xml.strip() else None
+        ocr = False
+        if len(re.sub(r"\s", "", text)) < 60:
+            ocr, parts = True, []
+            for page in range(1, OCR_PAGES + 1):
+                rc, png = await _run(["pdftoppm", "-r", "200", "-gray", "-png", "-f", str(page), "-l", str(page), "-scale-to", "2400", "-"], data, 20)
+                if rc != 0 or not png: break
+                parts.append(await ocr_image(png))
+            text = "\n".join(parts)
+        if len(re.sub(r"\s", "", text)) < 30 and not fields: raise DocError("no_text")
+        return {"text": text, "xml": fields, "kind": "zugferd" if fields else "pdf", "ocr": ocr}
+    if head[:4] in (b"\x89PNG", b"RIFF") or head[:3] == b"\xff\xd8\xff":
+        text = await ocr_image(data)
+        if len(re.sub(r"\s", "", text)) < 30: raise DocError("no_text")
+        return {"text": text, "xml": None, "kind": "image", "ocr": True}
+    if head[:1] == b"<":
+        fields = parse_xml(data)
+        if not fields: raise DocError("xml_unknown")
+        return {"text": xml_as_text(fields), "xml": fields, "kind": "xrechnung", "ocr": False}
+    try: text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        if b"\x00" in data[:4096]: raise DocError("type")
+        text = data.decode("cp1252", "replace")
+    if "\x00" in text: raise DocError("type")
+    return {"text": text, "xml": None, "kind": "text", "ocr": False}
+
+
+# ---------- structured e-invoices (EN 16931: CII = ZUGFeRD/Factur-X/XRechnung-CII, UBL = XRechnung-UBL/Peppol) ----------
+def _local(tag): return tag.rsplit("}", 1)[-1]
+
+
+def _find(node, path):
+    for part in path.split("/"):
+        if node is None: return None
+        node = next((c for c in node if _local(c.tag) == part), None)
+    return node
+
+
+def _all(node, path):
+    *head, last = path.split("/")
+    for part in head:
+        node = _find(node, part)
+    return [c for c in node if _local(c.tag) == last] if node is not None else []
+
+
+def _t(node, path):
+    n = _find(node, path)
+    return (n.text or "").strip() if n is not None and n.text else None
+
+
+def _d(s):
+    if not s: return None
+    s = s.strip()
+    m = re.match(r"^(\d{4})-?(\d{2})-?(\d{2})", s)
+    return f"{m[1]}-{m[2]}-{m[3]}" if m else None
+
+
+def _n(s):
+    try: return Decimal(s.strip()) if s else None
+    except InvalidOperation: return None
+
+
+def _addr(street, plz, city, country): return ", ".join(x for x in [street, " ".join(y for y in (plz, city) if y), country] if x)
+
+
+def parse_xml(raw):
+    try: root = ET.fromstring(raw)
+    except Exception: return None
+    name = _local(root.tag)
+    if name == "CrossIndustryInvoice": return _cii(root)
+    if name in ("Invoice", "CreditNote"): return _ubl(root, name)
+    return None
+
+
+def _cii(r):
+    doc, tr = _find(r, "ExchangedDocument"), _find(r, "SupplyChainTradeTransaction")
+    ag, de, se = _find(tr, "ApplicableHeaderTradeAgreement"), _find(tr, "ApplicableHeaderTradeDelivery"), _find(tr, "ApplicableHeaderTradeSettlement")
+    if doc is None or tr is None: return None
+    def party(p):
+        a = _find(p, "PostalTradeAddress") if p is not None else None
+        ids = {}
+        for reg in (_all(p, "SpecifiedTaxRegistration") if p is not None else []):
+            i = _find(reg, "ID")
+            if i is not None and i.text: ids[i.get("schemeID", "")] = i.text.strip()
+        return {"name": _t(p, "Name") if p is not None else None, "vat": ids.get("VA"), "tax": ids.get("FC"),
+                "addr": _addr(_t(a, "LineOne"), _t(a, "PostcodeCode"), _t(a, "CityName"), _t(a, "CountryID")) if a is not None else ""}
+    tot = _find(se, "SpecifiedTradeSettlementHeaderMonetarySummation")
+    pay = [(_t(x, "PayeePartyCreditorFinancialAccount/IBANID"), _t(x, "PayeePartyCreditorFinancialAccount/AccountName")) for x in _all(se, "SpecifiedTradeSettlementPaymentMeans")]
+    per = _find(se, "BillingSpecifiedPeriod")
+    lines = []
+    for li in _all(tr, "IncludedSupplyChainTradeLineItem"):
+        lines.append({"desc": _t(li, "SpecifiedTradeProduct/Name"), "qty": _n(_t(li, "SpecifiedLineTradeDelivery/BilledQuantity")),
+                      "price": _n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount")),
+                      "total": _n(_t(li, "SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"))})
+    return {"format": "CII", "type": _t(doc, "TypeCode"), "number": _t(doc, "ID"), "date": _d(_t(doc, "IssueDateTime/DateTimeString")),
+            "seller": party(_find(ag, "SellerTradeParty")), "buyer": party(_find(ag, "BuyerTradeParty")),
+            "service_date": _d(_t(de, "ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString")) if de is not None else None,
+            "service_from": _d(_t(per, "StartDateTime/DateTimeString")) if per is not None else None,
+            "service_to": _d(_t(per, "EndDateTime/DateTimeString")) if per is not None else None,
+            "due": _d(_t(se, "SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString")), "currency": _t(se, "InvoiceCurrencyCode"),
+            "ibans": [p[0] for p in pay if p[0]], "holder": next((p[1] for p in pay if p[1]), None),
+            "net": _n(_t(tot, "TaxBasisTotalAmount")), "vat": _n(_t(tot, "TaxTotalAmount")), "gross": _n(_t(tot, "GrandTotalAmount")),
+            "payable": _n(_t(tot, "DuePayableAmount")),
+            "taxes": [{"rate": _n(_t(x, "RateApplicablePercent")), "base": _n(_t(x, "BasisAmount")), "tax": _n(_t(x, "CalculatedAmount")),
+                       "cat": _t(x, "CategoryCode"), "reason": _t(x, "ExemptionReason")} for x in _all(se, "ApplicableTradeTax")], "lines": lines}
+
+
+def _ubl(r, name):
+    def party(tag):
+        p = _find(r, tag + "/Party")
+        if p is None: return {"name": None, "vat": None, "tax": None, "addr": ""}
+        a = _find(p, "PostalAddress"); vat = tax = None
+        for s in _all(p, "PartyTaxScheme"):
+            cid = _t(s, "CompanyID")
+            if (_t(s, "TaxScheme/ID") or "").upper() == "VAT": vat = cid
+            else: tax = cid
+        return {"name": _t(p, "PartyLegalEntity/RegistrationName") or _t(p, "PartyName/Name"), "vat": vat, "tax": tax,
+                "addr": _addr(_t(a, "StreetName"), _t(a, "PostalZone"), _t(a, "CityName"), _t(a, "Country/IdentificationCode")) if a is not None else ""}
+    tot, taxes = _find(r, "LegalMonetaryTotal"), []
+    tax_total = None
+    for tt in _all(r, "TaxTotal"):
+        if tax_total is None: tax_total = _n(_t(tt, "TaxAmount"))
+        for s in _all(tt, "TaxSubtotal"):
+            taxes.append({"rate": _n(_t(s, "TaxCategory/Percent")), "base": _n(_t(s, "TaxableAmount")), "tax": _n(_t(s, "TaxAmount")),
+                          "cat": _t(s, "TaxCategory/ID"), "reason": _t(s, "TaxCategory/TaxExemptionReason")})
+    lines = []
+    for li in _all(r, "InvoiceLine") + _all(r, "CreditNoteLine"):
+        qty = _n(_t(li, "InvoicedQuantity") or _t(li, "CreditedQuantity")); base = _n(_t(li, "Price/BaseQuantity"))
+        price = _n(_t(li, "Price/PriceAmount"))
+        if price is not None and base not in (None, 0): price = price / base
+        lines.append({"desc": _t(li, "Item/Name"), "qty": qty, "price": price, "total": _n(_t(li, "LineExtensionAmount"))})
+    pay = [(_t(x, "PayeeFinancialAccount/ID"), _t(x, "PayeeFinancialAccount/Name")) for x in _all(r, "PaymentMeans")]
+    return {"format": "UBL", "type": _t(r, name + "TypeCode") or ("381" if name == "CreditNote" else "380"), "number": _t(r, "ID"), "date": _d(_t(r, "IssueDate")),
+            "seller": party("AccountingSupplierParty"), "buyer": party("AccountingCustomerParty"),
+            "service_date": _d(_t(r, "Delivery/ActualDeliveryDate")), "service_from": _d(_t(r, "InvoicePeriod/StartDate")), "service_to": _d(_t(r, "InvoicePeriod/EndDate")),
+            "due": _d(_t(r, "DueDate")), "currency": _t(r, "DocumentCurrencyCode"), "ibans": [p[0] for p in pay if p[0]], "holder": next((p[1] for p in pay if p[1]), None),
+            "net": _n(_t(tot, "TaxExclusiveAmount")), "vat": tax_total, "gross": _n(_t(tot, "TaxInclusiveAmount")), "payable": _n(_t(tot, "PayableAmount")), "taxes": taxes, "lines": lines}
+
+
+def xml_as_text(f):
+    s, b, L = f["seller"], f["buyer"], []
+    kind = {"380": "Rechnung / Invoice", "381": "Gutschrift / Credit note", "384": "Rechnungskorrektur / Corrected invoice", "389": "Gutschrift (Selbstfakturierung)"}.get(f["type"], "Invoice type " + str(f["type"]))
+    L += [kind, f"Lieferant / Supplier: {s['name'] or '-'}, {s['addr'] or '-'}"]
+    if s["vat"]: L.append("USt-IdNr.: " + s["vat"])
+    if s["tax"]: L.append("Steuernummer: " + s["tax"])
+    L.append(f"Rechnungsempfänger / Buyer: {b['name'] or '-'}, {b['addr'] or '-'}")
+    if f["number"]: L.append("Rechnungsnummer: " + f["number"])
+    if f["date"]: L.append("Rechnungsdatum: " + f["date"])
+    if f["service_date"]: L.append("Leistungsdatum: " + f["service_date"])
+    if f["service_from"] or f["service_to"]: L.append(f"Leistungszeitraum: {f['service_from'] or '?'} bis {f['service_to'] or '?'}")
+    if f["due"]: L.append("Fällig am: " + f["due"])
+    for i in f["lines"]: L.append(f"Position: {i['desc'] or '-'} | Menge {i['qty']} | Einzelpreis {i['price']} | Summe {i['total']}")
+    for t in f["taxes"]: L.append(f"Umsatzsteuer {t['rate']} % auf {t['base']}: {t['tax']}" + (f" ({t['reason']})" if t["reason"] else ""))
+    L.append(f"Nettobetrag: {f['net']} {f['currency'] or ''}\nGesamtbetrag brutto: {f['gross']} {f['currency'] or ''}")
+    for i in f["ibans"]: L.append("IBAN: " + i)
+    if f["holder"]: L.append("Kontoinhaber: " + f["holder"])
+    return "\n".join(L)

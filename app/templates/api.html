@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% set de = lang == 'de' %}{% block main %}<section class="hero"><div class="wrap art"><h1>{{ 'API: OCR-Ergebnisse und Rechnungen gegenprüfen' if de else 'API: verify OCR results and invoices' }}</h1><p class="lead">{{ 'Eine Adresse, eine Anfrage pro Rechnung. Der Zugangsschlüssel aus Ihrem Konto gilt auch hier, jede Anfrage zählt als eine Prüfung.' if de else 'One address, one request per invoice. The access key from your account works here too, each request counts as one check.' }}</p>
+<h2>{{ 'Text mit erfassten Werten prüfen' if de else 'Check text with captured values' }}</h2><pre class="code">curl {{ base }}/api/v1/check?lang={{ lang }} \
+  -H "Authorization: Bearer $BELEGSIEB_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text": "INVOICE\nInvoice no: NW-20418 ...",
+    "captured": {"number": "NW-20418", "date": "2026-11-14", "gross": "1504.00"},
+    "profile": {"recipient": "Huber Joinery Ltd", "known_iban": "NL91ABNA0417164300", "max_amount": 5000}
+  }'</pre>
+<h2>{{ 'Datei prüfen' if de else 'Check a file' }}</h2><pre class="code">curl {{ base }}/api/v1/check?lang={{ lang }} \
+  -H "Authorization: Bearer $BELEGSIEB_KEY" \
+  -F file=@invoice.pdf</pre>
+<h2>{{ 'Antwort' if de else 'Response' }}</h2><pre class="code">{
+  "verdict": "block",            // clean | review | block
+  "fails": 1, "warns": 0,
+  "findings": [
+    {"key": "vat", "status": "fail", "label": "{{ 'Umsatzsteuerbetrag' if de else 'VAT amount' }}",
+     "source": "rule", "p": null, "message": "...", "action": "..."},
+    {"key": "f_date", "status": "ok", "source": "both", "p": 0.98, "message": "..."}
+  ],
+  "fields": {"number": "NW-20418", "date": "2026-11-14", "gross": "1504.00", "iban": "..."},
+  "quota": {"used": 12, "limit": 1000}
+}</pre>
+<div class="scroll"><table><tr><th>{{ 'Feld' if de else 'Field' }}</th><th>{{ 'Bedeutung' if de else 'Meaning' }}</th></tr>
+<tr><td><code>captured</code></td><td>{{ 'Bis zu 9 Werte' if de else 'Up to 9 values' }}: supplier, vat_id, number, date, service_date, due, net, vat, gross, iban, currency</td></tr>
+<tr><td><code>profile</code></td><td>{{ 'Regeln für diese Anfrage' if de else 'Rules for this request' }}: recipient, max_amount, known_iban, suppliers [{name, iban}]</td></tr>
+<tr><td><code>p</code></td><td>{{ 'Wahrscheinlichkeit des Modells, dass die Angabe vorhanden bzw. richtig ist. Bei reinen Rechenprüfungen leer.' if de else 'Model probability that the detail is present or correct. Empty for pure arithmetic.' }}</td></tr>
+<tr><td><code>model_ok</code></td><td>{{ 'false, wenn die KI nicht erreichbar war. Die Anfrage wird dann nicht gezählt.' if de else 'false if the AI was not reachable. The request is not counted in that case.' }}</td></tr>
+<tr><td>HTTP 400 / 401 / 429</td><td>{{ 'Datei oder JSON nicht lesbar / Schlüssel ungültig / Kontingent verbraucht' if de else 'File or JSON not readable / invalid key / quota used up' }}</td></tr></table></div>
+<p>{{ 'Zeitlimit bitte auf 60 Sekunden setzen, Scans brauchen länger als PDF mit Text. Maximal 8 MB pro Datei.' if de else 'Set a timeout of 60 seconds, scans take longer than PDFs with text. 8 MB per file at most.' }}</p><p><a class="btn" href="{{ '/de#preise' if de else '/#pricing' }}">{{ 'Zugang ab 29 € im Monat' if de else 'Access from €29 a month' }}</a></p></div></section>{% endblock %}

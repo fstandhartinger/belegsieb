@@ -1,0 +1,1292 @@
+[
+ {
+  "name": "ok-saas-zeiterfassung",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 3.17,
+  "p": {
+   "doc": 0.99,
+   "supplier": 0.989,
+   "recipient": 0.986,
+   "service": 0.985,
+   "goods": 0.988,
+   "vat_case": 0.989,
+   "bank_change": 0.984
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-getraenke-grosshandel",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.28,
+  "p": {
+   "doc": 0.981,
+   "supplier": 0.989,
+   "recipient": 0.991,
+   "service": 0.982,
+   "goods": 0.991,
+   "vat_case": 0.984,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-dachdecker-schluss",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.43,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.99,
+   "recipient": 0.984,
+   "service": 0.985,
+   "goods": 0.991,
+   "vat_case": 0.988,
+   "bank_change": 0.984
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-werbeagentur",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 3.69,
+  "p": {
+   "doc": 0.977,
+   "supplier": 0.988,
+   "recipient": 0.991,
+   "service": 0.987,
+   "goods": 0.989,
+   "vat_case": 0.986,
+   "bank_change": 0.982
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-mobilfunk",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.19,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.983,
+   "recipient": 0.985,
+   "service": 0.977,
+   "goods": 0.974,
+   "vat_case": 0.987,
+   "bank_change": 0.982
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-stadtwerke-strom",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.73,
+  "p": {
+   "doc": 0.988,
+   "supplier": 0.984,
+   "recipient": 0.989,
+   "service": 0.986,
+   "goods": 0.985,
+   "vat_case": 0.988,
+   "bank_change": 0.979
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-restaurant-bewirtung",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.29,
+  "p": {
+   "doc": 0.937,
+   "supplier": 0.984,
+   "goods": 0.989,
+   "vat_case": 0.988,
+   "bank_change": 0.982,
+   "recipient": 0.01,
+   "service": 0.266
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-fotografin-kleinunternehmer",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.29,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.991,
+   "recipient": 0.99,
+   "service": 0.991,
+   "goods": 0.989,
+   "vat_case": 0.992,
+   "bank_change": 0.977
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-spedition-reverse",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.25,
+  "p": {
+   "doc": 0.986,
+   "supplier": 0.984,
+   "recipient": 0.976,
+   "service": 0.987,
+   "goods": 0.976,
+   "bank_change": 0.976,
+   "vat_case": 0.988
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-druckerei",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.73,
+  "p": {
+   "doc": 0.984,
+   "supplier": 0.986,
+   "recipient": 0.986,
+   "service": 0.986,
+   "goods": 0.993,
+   "vat_case": 0.986,
+   "bank_change": 0.984
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-elektriker-35a",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.81,
+  "p": {
+   "doc": 0.985,
+   "supplier": 0.981,
+   "recipient": 0.99,
+   "service": 0.989,
+   "goods": 0.991,
+   "vat_case": 0.988,
+   "bank_change": 0.983
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-buchladen-klein",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.81,
+  "p": {
+   "doc": 0.98,
+   "supplier": 0.989,
+   "goods": 0.988,
+   "vat_case": 0.98,
+   "bank_change": 0.986,
+   "recipient": 0.013,
+   "service": 0.053
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-gartenbau-13b",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.91,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.991,
+   "recipient": 0.988,
+   "service": 0.988,
+   "goods": 0.993,
+   "bank_change": 0.982,
+   "vat_case": 0.993
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-it-freelancer",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.81,
+  "p": {
+   "doc": 0.986,
+   "supplier": 0.98,
+   "recipient": 0.987,
+   "service": 0.987,
+   "goods": 0.983,
+   "vat_case": 0.987,
+   "bank_change": 0.987
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-kfz-werkstatt",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.9,
+  "p": {
+   "doc": 0.986,
+   "supplier": 0.988,
+   "recipient": 0.988,
+   "service": 0.986,
+   "goods": 0.992,
+   "vat_case": 0.987,
+   "bank_change": 0.985
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-metzger-catering",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.85,
+  "p": {
+   "doc": 0.988,
+   "supplier": 0.987,
+   "recipient": 0.991,
+   "service": 0.99,
+   "goods": 0.991,
+   "vat_case": 0.986,
+   "bank_change": 0.977
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-anzahlung-schreiner",
+  "expected": [],
+  "got": [
+   "gross",
+   "service",
+   "vat"
+  ],
+  "missed": [],
+  "false": [
+   "gross",
+   "service",
+   "vat"
+  ],
+  "s": 4.94,
+  "p": {
+   "service": 0.528,
+   "doc": 0.96,
+   "supplier": 0.978,
+   "recipient": 0.986,
+   "goods": 0.946,
+   "vat_case": 0.989,
+   "bank_change": 0.982
+  },
+  "msg": {
+   "vat": "19 % von 14.500,00 EUR sind 2.755,00 EUR. Ausgewiesen sind 1.102,00 EUR, also 1.653,00 EUR zu wenig.",
+   "service": "Unklar, ob ein Leistungsdatum angegeben ist.",
+   "gross": "Kein Bruttobetrag erkannt."
+  },
+  "model_ok": true
+ },
+ {
+  "name": "ok-at-installateur",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.94,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.991,
+   "recipient": 0.987,
+   "service": 0.99,
+   "goods": 0.991,
+   "vat_case": 0.988,
+   "bank_change": 0.979
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-at-gasthof",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.05,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.973,
+   "recipient": 0.986,
+   "service": 0.985,
+   "goods": 0.991,
+   "vat_case": 0.986,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-ch-beratung",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.08,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.991,
+   "recipient": 0.988,
+   "service": 0.99,
+   "goods": 0.989,
+   "vat_case": 0.988,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-hosting",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.94,
+  "p": {
+   "doc": 0.991,
+   "supplier": 0.971,
+   "recipient": 0.989,
+   "service": 0.983,
+   "goods": 0.99,
+   "bank_change": 0.987,
+   "vat_case": 0.986
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-uk-design",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.81,
+  "p": {
+   "doc": 0.985,
+   "supplier": 0.985,
+   "recipient": 0.98,
+   "service": 0.749,
+   "goods": 0.987,
+   "vat_case": 0.986,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-translator",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.69,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.984,
+   "recipient": 0.984,
+   "service": 0.988,
+   "goods": 0.992,
+   "vat_case": 0.986,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-nl-wholesale",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.81,
+  "p": {
+   "doc": 0.983,
+   "supplier": 0.989,
+   "recipient": 0.987,
+   "date": 0.988,
+   "service": 0.913,
+   "goods": 0.989,
+   "vat_case": 0.979,
+   "bank_change": 0.983
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-ie-consulting",
+  "expected": [],
+  "got": [
+   "date"
+  ],
+  "missed": [],
+  "false": [
+   "date"
+  ],
+  "s": 4.75,
+  "p": {
+   "doc": 0.981,
+   "supplier": 0.983,
+   "recipient": 0.923,
+   "service": 0.99,
+   "goods": 0.987,
+   "vat_case": 0.99,
+   "bank_change": 0.982
+  },
+  "msg": {
+   "date": "Das Rechnungsdatum liegt in der Zukunft."
+  },
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-courier",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.95,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.981,
+   "recipient": 0.991,
+   "service": 0.987,
+   "goods": 0.961,
+   "vat_case": 0.987,
+   "bank_change": 0.983
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-cafe-small",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.39,
+  "p": {
+   "doc": 0.982,
+   "supplier": 0.985,
+   "goods": 0.99,
+   "vat_case": 0.987,
+   "bank_change": 0.975,
+   "recipient": 0.021,
+   "service": 0.145
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-machine-parts",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.34,
+  "p": {
+   "doc": 0.988,
+   "supplier": 0.983,
+   "recipient": 0.991,
+   "service": 0.956,
+   "goods": 0.991,
+   "vat_case": 0.977,
+   "bank_change": 0.984
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-ch-agency",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 5.28,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.989,
+   "recipient": 0.979,
+   "service": 0.99,
+   "goods": 0.987,
+   "vat_case": 0.988,
+   "bank_change": 0.983
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "ok-en-energy-gas",
+  "expected": [],
+  "got": [],
+  "missed": [],
+  "false": [],
+  "s": 4.78,
+  "p": {
+   "doc": 0.99,
+   "supplier": 0.986,
+   "recipient": 0.962,
+   "service": 0.989,
+   "goods": 0.978,
+   "vat_case": 0.99,
+   "bank_change": 0.988
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-angebot-maler",
+  "expected": [
+   "doc"
+  ],
+  "got": [
+   "doc"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.1,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.987,
+   "recipient": 0.987,
+   "goods": 0.988,
+   "vat_case": 0.986,
+   "bank_change": 0.969
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-mahnung",
+  "expected": [
+   "doc"
+  ],
+  "got": [
+   "doc"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.25,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.984,
+   "recipient": 0.987,
+   "bank_change": 0.974
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-nummer-fehlt",
+  "expected": [
+   "number"
+  ],
+  "got": [
+   "number"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.43,
+  "p": {
+   "doc": 0.986,
+   "supplier": 0.984,
+   "recipient": 0.986,
+   "service": 0.985,
+   "goods": 0.991,
+   "vat_case": 0.985,
+   "bank_change": 0.977
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-leistungsdatum-fehlt",
+  "expected": [
+   "service"
+  ],
+  "got": [
+   "service"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.07,
+  "p": {
+   "service": 0.024,
+   "doc": 0.98,
+   "supplier": 0.986,
+   "recipient": 0.986,
+   "goods": 0.994,
+   "vat_case": 0.987,
+   "bank_change": 0.978
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-empfaenger-nur-name",
+  "expected": [
+   "recipient"
+  ],
+  "got": [
+   "recipient"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.74,
+  "p": {
+   "recipient": 0.013,
+   "doc": 0.985,
+   "supplier": 0.988,
+   "service": 0.99,
+   "goods": 0.991,
+   "vat_case": 0.988,
+   "bank_change": 0.987
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-ustid-pruefziffer",
+  "expected": [
+   "tax_id"
+  ],
+  "got": [
+   "tax_id"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.59,
+  "p": {
+   "doc": 0.985,
+   "supplier": 0.99,
+   "recipient": 0.99,
+   "service": 0.99,
+   "goods": 0.992,
+   "vat_case": 0.988,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-datum-unmoeglich",
+  "expected": [
+   "date"
+  ],
+  "got": [
+   "date"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.78,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.979,
+   "recipient": 0.986,
+   "service": 0.99,
+   "goods": 0.989,
+   "vat_case": 0.991,
+   "bank_change": 0.988
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-ware-pauschal",
+  "expected": [
+   "goods"
+  ],
+  "got": [
+   "goods"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.91,
+  "p": {
+   "goods": 0.02,
+   "doc": 0.988,
+   "supplier": 0.989,
+   "recipient": 0.982,
+   "service": 0.99,
+   "vat_case": 0.989,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-position-falsch",
+  "expected": [
+   "items"
+  ],
+  "got": [
+   "items"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.02,
+  "p": {
+   "doc": 0.984,
+   "supplier": 0.991,
+   "recipient": 0.988,
+   "service": 0.989,
+   "goods": 0.99,
+   "vat_case": 0.987,
+   "bank_change": 0.981
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-steuersatz-18",
+  "expected": [
+   "rate"
+  ],
+  "got": [
+   "rate"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.4,
+  "p": {
+   "doc": 0.988,
+   "supplier": 0.988,
+   "recipient": 0.989,
+   "service": 0.986,
+   "goods": 0.99,
+   "vat_case": 0.986,
+   "bank_change": 0.985
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-mwst-betrag",
+  "expected": [
+   "vat"
+  ],
+  "got": [
+   "vat"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.16,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.986,
+   "recipient": 0.985,
+   "service": 0.986,
+   "goods": 0.989,
+   "vat_case": 0.986,
+   "bank_change": 0.986
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-brutto-summe",
+  "expected": [
+   "gross"
+  ],
+  "got": [
+   "gross"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 5.02,
+  "p": {
+   "doc": 0.985,
+   "supplier": 0.99,
+   "recipient": 0.989,
+   "service": 0.974,
+   "goods": 0.986,
+   "vat_case": 0.989,
+   "bank_change": 0.984
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-ohne-steuer-grundlos",
+  "expected": [
+   "vat_case"
+  ],
+  "got": [
+   "vat_case"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.58,
+  "p": {
+   "vat_case": 0.979,
+   "doc": 0.986,
+   "supplier": 0.972,
+   "recipient": 0.989,
+   "service": 0.985,
+   "goods": 0.987,
+   "bank_change": 0.975
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-kleinunternehmer-mit-ust",
+  "expected": [
+   "vat_case"
+  ],
+  "got": [
+   "vat_case"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.73,
+  "p": {
+   "doc": 0.983,
+   "supplier": 0.985,
+   "recipient": 0.991,
+   "service": 0.986,
+   "goods": 0.988,
+   "bank_change": 0.979
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-iban-pruefsumme",
+  "expected": [
+   "iban"
+  ],
+  "got": [
+   "iban"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.74,
+  "p": {
+   "doc": 0.987,
+   "supplier": 0.987,
+   "recipient": 0.985,
+   "service": 0.983,
+   "goods": 0.992,
+   "vat_case": 0.987,
+   "bank_change": 0.971
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-konto-geaendert",
+  "expected": [
+   "bank_change"
+  ],
+  "got": [
+   "bank_change"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.67,
+  "p": {
+   "bank_change": 0.991,
+   "doc": 0.986,
+   "supplier": 0.984,
+   "recipient": 0.986,
+   "service": 0.981,
+   "goods": 0.989,
+   "vat_case": 0.985
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-faellig-vor-datum",
+  "expected": [
+   "due"
+  ],
+  "got": [
+   "due"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.63,
+  "p": {
+   "doc": 0.985,
+   "supplier": 0.987,
+   "recipient": 0.988,
+   "service": 0.985,
+   "goods": 0.987,
+   "vat_case": 0.986,
+   "bank_change": 0.974
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-absender-und-datum",
+  "expected": [
+   "date",
+   "supplier"
+  ],
+  "got": [
+   "date",
+   "supplier"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.66,
+  "p": {
+   "supplier": 0.01,
+   "doc": 0.982,
+   "recipient": 0.983,
+   "service": 0.992,
+   "goods": 0.991,
+   "vat_case": 0.992,
+   "bank_change": 0.987
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-at-steuer-und-iban",
+  "expected": [
+   "iban",
+   "tax_id"
+  ],
+  "got": [
+   "iban",
+   "tax_id"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.67,
+  "p": {
+   "doc": 0.986,
+   "supplier": 0.984,
+   "recipient": 0.981,
+   "service": 0.993,
+   "goods": 0.991,
+   "vat_case": 0.991,
+   "bank_change": 0.984
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-ch-satz",
+  "expected": [
+   "rate"
+  ],
+  "got": [
+   "gross",
+   "rate"
+  ],
+  "missed": [],
+  "false": [
+   "gross"
+  ],
+  "s": 4.7,
+  "p": {
+   "doc": 0.989,
+   "supplier": 0.99,
+   "recipient": 0.986,
+   "service": 0.988,
+   "goods": 0.988,
+   "vat_case": 0.992,
+   "bank_change": 0.985
+  },
+  "msg": {
+   "gross": "Keine Beträge sicher erkannt."
+  },
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-order-confirmation",
+  "expected": [
+   "doc"
+  ],
+  "got": [
+   "doc"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.73,
+  "p": {
+   "doc": 0.979,
+   "supplier": 0.99,
+   "recipient": 0.985,
+   "service": 0.806,
+   "goods": 0.992,
+   "vat_case": 0.99,
+   "bank_change": 0.987
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-no-supplier-address",
+  "expected": [
+   "supplier"
+  ],
+  "got": [
+   "supplier"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.77,
+  "p": {
+   "supplier": 0.013,
+   "doc": 0.989,
+   "recipient": 0.988,
+   "service": 0.989,
+   "goods": 0.991,
+   "vat_case": 0.99,
+   "bank_change": 0.982
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-no-recipient",
+  "expected": [
+   "recipient"
+  ],
+  "got": [
+   "recipient"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.92,
+  "p": {
+   "recipient": 0.011,
+   "doc": 0.987,
+   "supplier": 0.982,
+   "service": 0.985,
+   "goods": 0.991,
+   "vat_case": 0.987,
+   "bank_change": 0.985
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-no-taxid",
+  "expected": [
+   "tax_id"
+  ],
+  "got": [
+   "tax_id"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.94,
+  "p": {
+   "doc": 0.984,
+   "supplier": 0.982,
+   "recipient": 0.988,
+   "service": 0.981,
+   "goods": 0.99,
+   "vat_case": 0.987,
+   "bank_change": 0.985
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-no-date",
+  "expected": [
+   "date"
+  ],
+  "got": [
+   "date"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.89,
+  "p": {
+   "doc": 0.988,
+   "supplier": 0.988,
+   "recipient": 0.987,
+   "service": 0.986,
+   "goods": 0.992,
+   "vat_case": 0.988,
+   "bank_change": 0.983
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-foreign-account",
+  "expected": [
+   "iban"
+  ],
+  "got": [
+   "iban"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.8,
+  "p": {
+   "doc": 0.984,
+   "supplier": 0.991,
+   "recipient": 0.992,
+   "service": 0.989,
+   "goods": 0.99,
+   "vat_case": 0.983,
+   "bank_change": 0.975
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-holder-other",
+  "expected": [
+   "bank_change"
+  ],
+  "got": [
+   "bank_change"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.77,
+  "p": {
+   "bank_change": 0.987,
+   "doc": 0.989,
+   "supplier": 0.991,
+   "recipient": 0.988,
+   "service": 0.988,
+   "goods": 0.988,
+   "vat_case": 0.987
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-items-goods",
+  "expected": [
+   "goods",
+   "items"
+  ],
+  "got": [
+   "goods"
+  ],
+  "missed": [
+   "items"
+  ],
+  "false": [],
+  "s": 4.86,
+  "p": {
+   "goods": 0.118,
+   "doc": 0.987,
+   "supplier": 0.985,
+   "recipient": 0.979,
+   "service": 0.987,
+   "vat_case": 0.99,
+   "bank_change": 0.98
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-vat-gross",
+  "expected": [
+   "gross",
+   "service"
+  ],
+  "got": [
+   "gross",
+   "service"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.78,
+  "p": {
+   "service": 0.025,
+   "doc": 0.987,
+   "supplier": 0.989,
+   "recipient": 0.987,
+   "goods": 0.99,
+   "vat_case": 0.987,
+   "bank_change": 0.988
+  },
+  "msg": {},
+  "model_ok": true
+ },
+ {
+  "name": "bad-en-vat-number",
+  "expected": [
+   "number",
+   "vat"
+  ],
+  "got": [
+   "number",
+   "vat"
+  ],
+  "missed": [],
+  "false": [],
+  "s": 4.76,
+  "p": {
+   "doc": 0.99,
+   "supplier": 0.988,
+   "recipient": 0.987,
+   "service": 0.981,
+   "goods": 0.988,
+   "vat_case": 0.988,
+   "bank_change": 0.987
+  },
+  "msg": {},
+  "model_ok": true
+ }
+]

@@ -1,0 +1,33 @@
+{% macro tool(t, lang, samples, workspace=False) %}
+<div class="tool" id="{{ 'pruefen' if lang == 'de' else 'check' }}" data-tool data-lang="{{ lang }}"{% if workspace %} data-workspace="1"{% endif %}>
+ <form class="card in" novalidate>
+  <label class="drop" data-drop><input type="file" data-file accept=".pdf,.xml,.png,.jpg,.jpeg,.webp,.txt,.json,application/pdf,text/xml,image/*" multiple>
+   <strong>{{ t.drop }}</strong><span>{{ t.drop2 }}</span><span class="btn ghost">{{ t.pick }}</span></label>
+  {% if not workspace %}<div class="samples"><p>{{ t.try_ }}</p><div>{% for s in samples %}<button type="button" class="chip{{ ' bad' if s.bad else ' good' }}" data-sample="{{ s.id }}" title="{{ s.hint }}">{{ s.name }}</button>{% endfor %}</div></div>{% endif %}
+  <details class="more" data-paste><summary>{{ t.paste }}</summary>
+   <textarea data-text rows="7" aria-label="{{ t.paste }}" placeholder="{{ t.paste_ph }}"></textarea>
+   {% if not workspace %}<label class="f">{{ t.known }}<input type="text" data-known autocomplete="off" spellcheck="false" placeholder="DE89 3704 0044 0532 0130 00"></label>{% endif %}
+   <label class="f">{{ t.captured }}<input type="text" data-captured autocomplete="off" spellcheck="false" placeholder='{{ t.captured_ph }}'></label>
+   <button class="btn" type="submit">{{ t.run }}</button>
+  </details>
+  <p class="fine">{{ t.legal|safe }}{% if not workspace %} <b>{{ t.free_note }}</b>{% endif %}</p>
+ </form>
+ <div class="card out" data-out aria-live="polite">{{ caller() }}</div>
+</div>
+{% endmacro %}
+{% macro pricing(t, lang) %}
+{% set de = lang == 'de' %}
+<div class="plans">
+ <div class="card plan"><h3>{{ 'Kostenlos' if de else 'Free' }}</h3><p class="price">0 €</p><ul><li>{{ '5 Rechnungen pro Tag' if de else '5 invoices a day' }}</li><li>{{ 'Alle Prüfungen, auch E-Rechnung' if de else 'All checks, including e-invoices' }}</li><li>{{ 'Prüfliste als CSV' if de else 'Review list as CSV' }}</li><li>{{ 'Ohne Konto' if de else 'No account' }}</li></ul><a class="btn ghost" href="#{{ 'pruefen' if de else 'check' }}">{{ 'Jetzt prüfen' if de else 'Check now' }}</a></div>
+ {% for id, name, price, items in ([
+   ('starter', 'Starter', 29, ['1.000 Prüfungen im Monat', 'Viele Dateien auf einmal', 'IBAN-Stammdaten und Freigabegrenze', 'Buchungsstapel im DATEV-Format', 'API-Zugang'] if de else ['1,000 checks a month', 'Many files at once', 'Supplier IBAN list and approval limit', 'Posting batch in DATEV format', 'API access']),
+   ('kanzlei', 'Kanzlei' if de else 'Bureau', 99, ['5.000 Prüfungen im Monat', 'Eigene Regeln je Mandant', 'Alles aus Starter', 'Weniger als 2 Cent pro Prüfung'] if de else ['5,000 checks a month', 'Separate rules for each client', 'Everything in Starter', 'Less than 2 cents per check'])]) %}
+ <form class="card plan{{ ' hot' if id == 'starter' }}" method="post" action="/billing/checkout"><h3>{{ name }}</h3><p class="price">{{ price }} €<small> {{ 'netto im Monat' if de else 'net per month' }}</small></p><ul>{% for i in items %}<li>{{ i }}</li>{% endfor %}</ul>
+  <input type="hidden" name="plan" value="{{ id }}"><input type="hidden" name="lang" value="{{ lang }}"><label class="chk"><input type="checkbox" name="accept" value="1" required> <span>{{ t.accept|safe }}</span></label><button class="btn">{{ t.buy }}</button></form>
+ {% endfor %}
+</div><p class="fine c">{{ t.plan_note }}</p>
+{% endmacro %}
+{% macro faq(items) %}
+<div class="faq">{% for q, a in items %}<details><summary>{{ q }}</summary><p>{{ a }}</p></details>{% endfor %}</div>
+{% endmacro %}
+{% macro ld_faq(items) %}<script type="application/ld+json">{{ items|faqld|tojson }}</script>{% endmacro %}

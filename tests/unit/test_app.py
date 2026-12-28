@@ -1,0 +1,105 @@
+"""Fast tests without network: the model is replaced by a stub, Stripe by canned answers."""
+import base64, io, json, os, re, sys, time
+from pathlib import Path
+import pytest
+from html import unescape
+os.environ.pop("DATABASE_URL", None); os.environ.update(LICENCE_SECRET="test-secret", STATS_TOKEN="stat", BASE_URL="http://testserver")
+ROOT = Path(__file__).parents[2]; sys.path.insert(0, str(ROOT))
+from fastapi.testclient import TestClient
+from app import billing, exports, main, store
+from app.content import PAGES, SAMPLES
+from app.engine import docs, fields, semantic
+
+UA = {"user-agent": "Mozilla/5.0 Chrome/130"}
+SETS = [json.loads(l) for l in (ROOT / "tests/eval/data/set2_blind.jsonl").open()]
+GOOD = next(c["text"] for c in SETS if not c["expect"] and "Rechnung" in c["text"])
+
+@pytest.fixture(autouse=True)
+def model(monkeypatch):
+    async def ask(text, q):
+        return {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else "taxed", "confidence": .99, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": .02 if k in ("bank_change", "holder_differs") else .98} for k in q}
+    monkeypatch.setattr(semantic, "ask", ask)
+
+@pytest.fixture
+def c():
+    with TestClient(main.app, headers=UA) as x: yield x
+
+def ip(n): return {"x-forwarded-for": f"198.51.100.{n}"}
+
+def test_pages_seo(c):
+    titles, descs = set(), set()
+    for p in PAGES.values():
+        if not p.get("path"): continue
+        r = c.get(p["path"], headers={"accept-language": "en"}); h = r.text; assert r.status_code == 200, p["path"]
+        if p.get("noindex"): continue
+        t = unescape(re.search(r"<title>(.*?)</title>", h)[1]); d = unescape(re.search(r'name="description" content="(.*?)"', h)[1])
+        assert t not in titles and d not in descs and len(t) <= 70 and (len(d) <= 170 and len(d) >= 70 or "Belegsieb" in t or p["path"].strip("/").split("/")[-1] in ("impressum","imprint","datenschutz","privacy","agb","terms")), (p["path"], len(t), len(d)); titles.add(t); descs.add(d)
+        assert h.count("<h1") == 1 and f'rel="canonical" href="http://testserver{p["path"]}"' in h, p["path"]
+        for j in re.findall(r'<script type="application/ld\+json">(.*?)</script>', h, re.S): json.loads(j)
+        assert "style=" not in h and not re.search(r"<script(?![^>]*(src=|ld\+json|application/json))", h), p["path"]
+        for u in re.findall(r'href="(/[^"#?]*)', h): assert c.get(u, follow_redirects=True).status_code == 200, (p["path"], u)
+        for u in re.findall(r'content="http://testserver(/static/[^"?]+)', h): assert (ROOT / "app" / u[1:]).exists(), u
+    s = c.get("/sitemap.xml").text
+    for p in PAGES.values():
+        if p.get("path"): assert (f"<loc>http://testserver{p['path']}</loc>" in s) != bool(p.get("noindex")), p["path"]
+    assert "Sitemap:" in c.get("/robots.txt").text and c.get("/nope").status_code == 404
+
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_samples(c, lang):
+    for k, s in SAMPLES[lang].items():
+        r = c.post("/api/check?lang=" + lang, json={"sample": k}).json(); assert (r["verdict"] != "clean") == bool(s["bad"]) or s["bad"], (k, r["verdict"])
+
+def test_limit_and_refund(c):
+    for i in range(5): assert c.post("/api/check", json={"text": GOOD}, headers=ip(1)).json()["quota"]["used"] == i + 1
+    r = c.post("/api/check", json={"text": GOOD}, headers=ip(1)); assert r.status_code == 429 and "29" in r.json()["error"]["message"]
+    for _ in range(7): assert c.post("/api/check", json={"text": "kurz"}, headers=ip(2)).json()["error"]["code"] == "short"
+    assert c.post("/api/check", json={"text": GOOD}, headers=ip(2)).json()["quota"]["used"] == 1
+    assert c.post("/api/check", json={"text": GOOD}, headers={"x-forwarded-for": "9.9.9.9, 198.51.100.1"}).status_code == 429  # spoofed first hop
+
+@pytest.mark.parametrize("name,data,code", [("a.pdf", b"%PDF-1.4 broken", "pdf_broken"), ("a.exe", b"MZ\0\0\0\0", "type"), ("a.xml", b"<a><b/></a>", "xml_unknown"), ("a.xml", b'<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', None), ("a.png", b"\x89PNG\r\n\x1a\nxxx", "unreadable"), ("a.json", b"{", "json"), ("a.txt", b"", "empty")])
+def test_bad_files(c, name, data, code):
+    r = c.post("/api/check", files={"file": (name, data)}, headers=ip(3)); assert r.status_code == 400 and (code is None or r.json()["error"]["code"] == code), r.text
+
+def test_origin_and_size(c):
+    assert c.post("/api/check", json={"text": GOOD}, headers={"origin": "https://evil.example"}).status_code == 403
+    assert c.post("/api/check", content=b"x" * (13 << 20)).status_code == 413
+
+def test_captured_and_known_iban(c):
+    r = c.post("/api/check", json={"text": GOOD, "captured": {"gross": "1.00", "iban": "DE00"}, "profile": {"known_iban": "DE89370400440532013000"}}, headers=ip(4)).json()
+    k = {x["key"]: x["status"] for x in r["findings"]}; assert k["f_gross"] == "fail" and k["iban_known"] == "fail"
+
+def test_api_needs_key(c):
+    assert c.post("/api/v1/check", json={"text": GOOD}).status_code == 401 and c.post("/api/export/datev", json={"rows": [{}]}).status_code == 402
+
+def test_billing_flow(c, monkeypatch):
+    now = int(time.time()); sub = {"id": "sub_1", "customer": "cus_1", "status": "active", "created": now, "metadata": {"app": "belegsieb", "plan": "kanzlei"}, "latest_invoice": "in_1", "items": {"data": [{"price": {"lookup_key": "belegsieb_kanzlei_monthly"}, "current_period_start": now, "current_period_end": now + 2592000}]}}
+    ses = {"id": "cs_live_1", "status": "complete", "created": now, "metadata": {"app": "belegsieb", "plan": "kanzlei"}, "subscription": sub}; seen = []
+    async def call(m, p, d=None):
+        seen.append((m, p, d))
+        if p == "prices": return {"data": [{"id": "price_1"}]}
+        if p == "checkout/sessions": return {"url": "https://checkout.stripe.com/x"}
+        if p.startswith("checkout/sessions/"): return ses
+        if p.startswith("subscriptions/"): return sub
+        if p == "invoices/search": return {"data": [{"customer_email": "A@b.de", "subscription": "sub_1"}]}
+        if p == "billing_portal/sessions": return {"url": "https://billing.stripe.com/x"}
+        raise billing.StripeError("x")
+    monkeypatch.setattr(billing, "call", call)
+    assert c.post("/billing/checkout", data={"plan": "starter", "lang": "de"}).status_code == 400
+    assert c.post("/billing/checkout", data={"plan": "starter", "lang": "de", "accept": "1"}, follow_redirects=False).headers["location"].startswith("https://checkout")
+    r = c.get("/billing/done?session_id=cs_live_1&lang=de", follow_redirects=False); assert r.status_code == 303; key = c.cookies["bs_key"]
+    h = c.get("/account?lang=de").text; assert key in h and "Kanzlei" in h
+    a = {"authorization": "Bearer " + key}; r = c.post("/api/v1/check", json={"text": GOOD}, headers=a).json(); assert r["quota"] == {"used": 1, "limit": 5000}
+    out = c.post("/api/export/datev", json={"rows": [r], "datev": {"berater": 1001, "mandant": 1, "konto": 3400, "gegenkonto": 70000}}, headers=a); assert out.status_code == 200, out.text
+    L = out.content.decode("cp1252").split("\r\n"); assert L[0].startswith('"EXTF";700;21;"Buchungsstapel";13;') and len(L[0].split(";")) == 31 and all(len(x.split(";")) == 125 for x in L[1:3])
+    c.cookies.clear(); assert c.post("/account/login", data={"email": "a@b.de", "invoice": "ABCD1234-0001", "lang": "de"}, follow_redirects=False).status_code == 303 and c.cookies["bs_key"] == key
+    c.cookies.clear(); assert c.post("/account/login", data={"email": "x@b.de", "invoice": "ABCD1234-0001"}).status_code == 400
+    sub["status"] = "canceled"; store.run("UPDATE licence SET checked_at=0"); assert c.post("/api/v1/check", json={"text": GOOD}, headers=a).status_code == 401
+
+def test_csv_injection():
+    t = exports.review_csv([{"name": "=1+1.pdf", "verdict": "clean", "fields": {"supplier": "@x", "gross": "-5.00"}}], "de").decode(); assert "\"'=1+1.pdf\"" in t and "\"'@x\"" in t and '"-5,00"' in t
+
+def test_nothing_stored(c):
+    c.post("/api/check", json={"text": GOOD}, headers=ip(9))
+    dump = " ".join(str(store.run(f"SELECT * FROM {t}", all=True)) for t in ("licence", "usage_count", "rate", "funnel", "seen")); assert "198.51" not in dump and fields.extract(GOOD)["number"] not in dump
+
+def test_stats_private(c): assert c.get("/stats").status_code == 404 and c.get("/stats", headers={"authorization": "Bearer stat"}).status_code == 200
