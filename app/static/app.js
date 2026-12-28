@@ -50,7 +50,7 @@ document.querySelectorAll("[data-tool]").forEach(root => {
   return h("div", {}, h("div", {class: "verdict " + r.verdict}, h("b", {}, t.v[r.verdict]), h("span", {}, n ? t.ex(n) : t.free)),
    format(r.format, fr),
    r.model_ok ? null : h("p", {class: "msg"}, t.nomodel), r.ocr ? h("p", {class: "msg"}, t.ocr) : null,
-   bad.length ? h("ul", {class: "rows"}, bad.map(finding)) : null, h("details", {class: "passed", open: !bad.length}, h("summary", {}, t.passed(rest.length)), h("ul", {class: "rows"}, rest.map(finding)), h("p", {class: "fine"}, t.notin)),
+   bad.length ? h("ul", {class: "rows"}, bad.map(finding)) : null, h("details", {class: "passed", open: !n}, h("summary", {}, t.passed(rest.length)), h("ul", {class: "rows"}, rest.map(finding)), h("p", {class: "fine"}, t.notin)),
    h("div", {class: "acts"}, ta, h("button", {class: "btn ghost sm", type: "button", on: {click: () => csv(items.filter(i => i.r))}}, t.csv), ws ? h("button", {class: "btn ghost sm", type: "button", on: {click: datev}}, t.datev) : null),
    view(r.view, !!root.dataset.open),
    r.sample && r.text ? h("details", {class: "src", open: true}, h("summary", {}, t.src), h("pre", {}, r.text)) : null,
