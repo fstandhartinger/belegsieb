@@ -1,0 +1,43 @@
+{% extends "_article.html" %}{% import "_tool.html" as x %}
+{% set qa = [
+ ("Wie kann ich eine XRechnung öffnen und lesen?", "Laden Sie die XML-Datei oben hoch. BelegSieb zeigt Verkäufer, Käufer, Positionen, Steuer, Summen und Bankverbindung als lesbare Rechnung, die Sie drucken oder als PDF speichern können. Bei ZUGFeRD öffnet jedes PDF-Programm die sichtbare Rechnung, maßgeblich sind aber die XML-Daten darin."),
+ ("Ist das der offizielle KoSIT-Validator?", "Ja, wir führen das unveränderte Programm der Koordinierungsstelle für IT-Standards (KoSIT) in Version 1.6.3 mit den XRechnung-Regeln vom 31. August 2026 auf unserem Server in der EU aus. BelegSieb ist ein eigenes Angebot und kein Dienst der KoSIT."),
+ ("Welche Formate werden geprüft?", "XRechnung 3.0 mit allen KoSIT-Regeln und EN 16931 in den Schreibweisen CII und UBL, dazu ZUGFeRD ab 2.0 und Factur-X im Profil EN 16931. Bei ZUGFeRD BASIC, Peppol BIS Billing und älteren XRechnungen prüfen wir die Kernregeln der EN 16931, nicht die Zusatzregeln des Profils. Für ZUGFeRD EXTENDED gibt es keine KoSIT-Regeln, dort läuft nur die Inhaltsprüfung."),
+ ("Muss ich eine E-Rechnung mit Formatfehlern zurückweisen?", "Nicht automatisch. Entscheidend ist, ob das technische Schema verletzt ist oder eine umsatzsteuerliche Pflichtangabe fehlt oder falsch ist. Dann brauchen Sie eine korrigierte Rechnung. Eine fehlende Telefonnummer verletzt zwar eine Regel der XRechnung, ist aber keine Pflichtangabe nach § 14 UStG."),
+ ("Werden meine Rechnungen gespeichert?", "Nein. Die Datei wird im Arbeitsspeicher verarbeitet und nach der Antwort verworfen. 5 Rechnungen am Tag sind kostenlos, ohne Konto.")] %}
+{% block ld %}{{ x.ld_faq(qa) }}<script type="application/ld+json">{{ {"@context":"https://schema.org","@type":"WebApplication","name":"BelegSieb XRechnung und ZUGFeRD Validator","applicationCategory":"BusinessApplication","operatingSystem":"Web","url":base ~ path,"inLanguage":"de","description":p.desc,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}|tojson }}</script>{% endblock %}
+{% block top %}<h1>XRechnung und ZUGFeRD prüfen: Format und Inhalt</h1><p class="lead">E-Rechnung hochladen und sofort sehen, ob sie gültig ist und ob sie stimmt. Der offizielle KoSIT-Validator prüft das Format, BelegSieb rechnet nach, vergleicht XML und PDF und zeigt die Rechnung lesbar an.</p>{% call x.tool(t, lang, samples, open=True) %}<div class="demo"><h2>Das sehen Sie nach dem Hochladen</h2><ul class="rows"><li class="ok"><i></i><div><b>Format</b><span>Bestanden oder nicht, mit jeder verletzten Regel auf Deutsch erklärt</span></div></li><li class="ok"><i></i><div><b>Beträge und Pflichtangaben</b><span>Positionen, Steuer, Summe und die Angaben nach § 14 UStG</span></div></li><li class="ok"><i></i><div><b>Zahlung</b><span>IBAN-Prüfsumme und Hinweis, wenn sich die Bankverbindung geändert hat</span></div></li><li class="ok"><i></i><div><b>XML gegen PDF</b><span>Bei ZUGFeRD: Betrag, Rechnungsnummer und IBAN müssen übereinstimmen</span></div></li><li class="ok"><i></i><div><b>Lesbare Rechnung</b><span>Die XML-Daten als Rechnung, zum Drucken oder Speichern</span></div></li></ul></div>{% endcall %}{% endblock %}
+{% block body %}<h2>Warum eine gültige E-Rechnung trotzdem falsch sein kann</h2>
+<p>Ein Validator beantwortet eine Frage: Ist die Datei so aufgebaut, wie es die Norm verlangt? Ob die IBAN zu Ihrem Lieferanten gehört, ob im PDF dasselbe steht wie in der XML oder ob „Arbeiten wie besprochen“ als Leistungsbeschreibung genügt, prüft er nicht. Deshalb laufen hier beide Prüfungen nacheinander.</p>
+<div class="scroll"><table><tr><th>Prüfung</th><th>KoSIT-Validator</th><th>BelegSieb zusätzlich</th></tr>
+<tr><td>Aufbau der XML-Datei, Codes, Pflichtfelder der Norm</td><td>Ja</td><td></td></tr>
+<tr><td>Summen und Steuerbeträge in der XML</td><td>Ja</td><td>Mit dem richtigen Betrag im Klartext</td></tr>
+<tr><td>XML und sichtbares PDF stimmen überein</td><td>Nein</td><td>Betrag, Rechnungsnummer, IBAN</td></tr>
+<tr><td>IBAN weicht von der bekannten ab</td><td>Nein</td><td>Ja, wenn Sie die bekannte IBAN angeben</td></tr>
+<tr><td>Prüfziffer deutscher USt-IdNrn.</td><td>Nein</td><td>Ja</td></tr>
+<tr><td>Leistung verständlich beschrieben</td><td>Nein</td><td>Ja, mit Wahrscheinlichkeit</td></tr>
+<tr><td>Dieselbe Rechnung zweimal hochgeladen</td><td>Nein</td><td>Ja, innerhalb Ihrer Sitzung</td></tr></table></div>
+<h2>Häufige Fehlermeldungen und was sie bedeuten</h2>
+<div class="scroll"><table><tr><th>Regel</th><th>Bedeutung</th><th>Was tun?</th></tr>
+<tr><td>BR-DE-15</td><td>Die Käuferreferenz fehlt. Bei Behörden steht hier die Leitweg-ID.</td><td>Dem Lieferanten die Leitweg-ID oder eine Bestellnummer nennen.</td></tr>
+<tr><td>BR-DE-5, BR-DE-6, BR-DE-7</td><td>Name, Telefonnummer oder E-Mail des Ansprechpartners beim Verkäufer fehlt.</td><td>Der Lieferant ergänzt die Kontaktdaten in seinem Rechnungsprogramm.</td></tr>
+<tr><td>BR-CO-15</td><td>Netto plus Umsatzsteuer ergibt nicht den Bruttobetrag.</td><td>Nicht bezahlen, korrigierte Rechnung anfordern.</td></tr>
+<tr><td>BR-CO-10, BR-CO-13</td><td>Die Summe der Positionen passt nicht zum Nettobetrag.</td><td>Fehlende Position, Rabatt oder Zuschlag klären.</td></tr>
+<tr><td>BR-S-08, BR-CO-17</td><td>Nettobetrag oder Steuer je Steuersatz stimmt nicht.</td><td>Steuerbetrag nachrechnen, Korrektur anfordern.</td></tr>
+<tr><td>BR-CO-09</td><td>Eine USt-IdNr. beginnt nicht mit dem Länderkürzel.</td><td>Schreibweise prüfen, zum Beispiel DE und neun Ziffern.</td></tr>
+<tr><td>BR-DE-19</td><td>Die IBAN für die Überweisung ist nicht korrekt.</td><td>Nicht überweisen, IBAN über einen bekannten Kontakt bestätigen lassen.</td></tr></table></div>
+<h2>Drei Arten von Fehlern</h2>
+<p>Das Bundesfinanzministerium unterscheidet seit seinem Schreiben vom 15. Oktober 2025 drei Fälle:</p>
+<ul><li><b>Formatfehler:</b> Die Datei hält das technische Format nicht ein. Sie gilt dann nicht als E-Rechnung, sondern als sonstige Rechnung. Besteht schon eine Pflicht zur E-Rechnung, brauchen Sie eine Berichtigung.</li>
+<li><b>Geschäftsregelfehler:</b> Der Aufbau stimmt, aber eine Regel der Norm ist verletzt. Umsatzsteuerlich zählt das nur, wenn eine Pflichtangabe nach den §§ 14 und 14a UStG betroffen ist.</li>
+<li><b>Inhaltsfehler:</b> Eine Pflichtangabe fehlt oder ist sachlich falsch, zum Beispiel das Leistungsdatum. Das erkennt eine technische Prüfung oft nicht.</li></ul>
+<h2>Was zählt als E-Rechnung?</h2>
+<ul><li><b>XRechnung</b> ist eine reine XML-Datei. Ohne Programm ist sie kaum lesbar.</li>
+<li><b>ZUGFeRD</b> und <b>Factur-X</b> sind PDFs mit eingebetteter XML-Datei. In Deutschland zählen sie ab Version 2.0.1, aber nicht in den Profilen MINIMUM und BASIC WL. Weichen XML und PDF ab, gehen die XML-Daten vor.</li>
+<li><b>Ein einfaches PDF</b> ist keine E-Rechnung. BelegSieb sagt Ihnen, ob in einem PDF Rechnungsdaten stecken.</li></ul>
+<h2>Was sich am 1. Januar 2027 ändert</h2>
+<p>Unternehmen mit mehr als 800.000 € Umsatz im Vorjahr müssen für Leistungen an andere Unternehmen im Inland dann grundsätzlich E-Rechnungen ausstellen. Kleinere Betriebe haben bis Ende 2027 Zeit. Ausgenommen sind unter anderem Rechnungen bis 250 € brutto und Rechnungen von Kleinunternehmern. Empfangen können müssen E-Rechnungen alle Unternehmen, schon seit 2025.</p>
+<h2>Was dieses Werkzeug nicht prüft</h2>
+<p>Ob ein ZUGFeRD-PDF den Archivstandard PDF/A-3 einhält, ob bestellt und geliefert wurde und ob die USt-IdNr. beim Bundeszentralamt für Steuern wirklich vergeben ist. Für XRechnungen an Behörden zählt am Ende die Prüfung des jeweiligen Portals.</p>
+<h2>Häufige Fragen</h2>{{ x.faq(qa) }}
+<p class="fine">Offizielle Programme und Regeln: <a href="https://github.com/itplr-kosit/validator">KoSIT-Validator</a> und <a href="https://github.com/itplr-kosit/validator-configuration-xrechnung">XRechnung-Konfiguration</a> (beide Apache-Lizenz 2.0). Steuerliche Quellen: <a href="https://www.datev.de/web/de/unternehmen/loesungen/themen-im-fokus/aktuelle-themen-fuer-unternehmen/e-rechnung-validieren" rel="nofollow">DATEV zu den Fehlerarten</a>, <a href="https://www.ihk.de/koeln/hauptnavigation/recht-steuern/steuern/bmf-schreiben-zur-e-rechnung-vom-15-10-2025-6774012" rel="nofollow">IHK Köln zum BMF-Schreiben</a>, <a href="https://www.ihk.de/oldenburg/geschaeftsfelder/rechtundsteuern/beratung-steuer/e-rechnung-4504130" rel="nofollow">IHK Oldenburg zu Pflicht und Ausnahmen</a>. Stand: 28. Dezember 2026. Keine Steuerberatung.</p>{% endblock %}

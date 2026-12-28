@@ -1,5 +1,5 @@
-{% macro tool(t, lang, samples, workspace=False) %}
-<div class="tool" id="{{ 'pruefen' if lang == 'de' else 'check' }}" data-tool data-lang="{{ lang }}"{% if workspace %} data-workspace="1"{% endif %}>
+{% macro tool(t, lang, samples, workspace=False, open=False) %}
+<div class="tool" id="{{ 'pruefen' if lang == 'de' else 'check' }}" data-tool data-lang="{{ lang }}"{% if workspace %} data-workspace="1"{% endif %}{% if open %} data-open="1"{% endif %}>
  <form class="card in" novalidate>
   <label class="drop" data-drop><input type="file" data-file accept=".pdf,.xml,.png,.jpg,.jpeg,.webp,.txt,.json,application/pdf,text/xml,image/*" multiple>
    <strong>{{ t.drop }}</strong><span>{{ t.drop2 }}</span><span class="btn ghost">{{ t.pick }}</span></label>

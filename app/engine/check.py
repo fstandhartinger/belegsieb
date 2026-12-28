@@ -30,7 +30,7 @@ def not_compared(obj, ext):
     return out[:12]
 
 
-def _merge_xml(x, vis):
+def _merge_xml(x, vis, text=""):
     f = fields.extract(docs.xml_as_text(x))
     dd = lambda s: date.fromisoformat(s) if s else None
     def safe(s):
@@ -45,17 +45,17 @@ def _merge_xml(x, vis):
         ids.append((v, fields.de_vat_ok(v[2:]) if re.fullmatch(r"DE\d{9}", v) else False if v.startswith("DE") else None, False))
     f["vat_ids"] = ids
     ln = [l for l in x["lines"] if None not in (l["qty"], l["price"], l["total"])]
-    bad = [{"desc": l["desc"] or "", "qs": [l["qty"]], "price": l["price"], "adj": l["adj"], "total": l["total"]} for l in ln if abs(rules.q(l["qty"] * l["price"] + l["adj"]) - l["total"]) > Decimal("0.02")]
+    bad = [{"desc": l["desc"] or "", "qs": [l["qty"]], "price": l["price"], "adj": l["adj"], "total": l["total"]} for l in ln if abs(rules.q(l["qty"] * l["price"] + l["adj"]) - l["total"]) > min(max(Decimal("0.02"), abs(l["qty"]) * Decimal("0.005")), Decimal(1))]  # a unit price rounded to the cent explains up to half a cent per piece
     f["items"] = {"rows": len(ln), "ok": len(ln) - len(bad), "bad": bad, "extra": [Decimal(x["adj"])] if x.get("adj") else [], "sum": sum((l["total"] for l in ln), Decimal(0)) if ln and not bad and len(ln) == x.get("n_lines", len(ln)) else None}
-    x["_hybrid"], x["_visible"] = vis is not None, vis
+    x["_hybrid"], x["_visible"], x["_text"] = vis is not None, vis, text
     return f
 
 
-async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=None, extracted=None, use_model=True, gap=None):
+async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=None, extracted=None, use_model=True, gap=None, form=None):
     ext = captured(extracted)
     if xml:
         vis = fields.extract(text) if kind == "zugferd" and len(text.strip()) > 60 else None
-        f = _merge_xml(xml, vis)
+        f = _merge_xml(xml, vis, text)
         body = docs.xml_as_text(xml) + ("\n\n--- PDF ---\n" + text if kind == "zugferd" else "")
     else: f, body = fields.extract(text), text
     labels = {k: rules.LAB["f_" + k][1] + " / " + rules.LAB["f_" + k][0] for k, _ in ext}
@@ -64,7 +64,7 @@ async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=No
     sem = await semantic.judge(body, [(labels[k], v) for k, v in ext], unsure + ["distance"] * ask33) if use_model else {}
     if sem.pop("_partial", None): gap = gap or "long"
     if sem.pop("_failed", None): gap = "model"
-    rep = rules.evaluate(f, sem, lang, profile, xml, ext, body, ocr=ocr, gap=gap, skipped=not_compared(extracted, ext))
+    rep = rules.evaluate(f, sem, lang, profile, xml, ext, body, ocr=ocr, gap=gap, skipped=not_compared(extracted, ext), form=form)
     vat = sum((t["tax"] for t in f["taxes"]), Decimal(0)) if f["taxes"] else f["vat_total"]
     s = lambda v: None if v is None else str(v)
     names = [l.strip() for l in text.splitlines() if l.strip()]
@@ -72,6 +72,7 @@ async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=No
     if not sup:
         m = re.search(r"([A-ZÄÖÜ0-9][\w&.\-+ ÄÖÜäöüß]{1,60}?\s(?:GmbH(?: & Co\. KG)?|AG|KG|OHG|UG(?: \(haftungsbeschränkt\))?|e\.K\.|GbR|SE|Ltd\.?|Limited|Inc\.?|B\.V\.|S\.A\.|S\.r\.l\.|PartG))(?=\W|$)", "\n".join(names[:25]))
         sup = re.sub(r"\s{2,}.*", "", m[1]).strip() if m else (names[0][:60] if names else None)
+    rep.update(format=form if form and form.get("name") else None, view=docs.view(xml) if xml else None)
     rep.update(kind=kind, ocr=ocr, doc_type=sem.get("doc_type", {}).get("choice"), fields={"taxes": [{"rate": f"{t['rate'].normalize():f}", "base": s(t["base"] if t["base"] is not None or len(f["taxes"]) > 1 else f["net"]), "tax": s(t["tax"])} for t in f["taxes"]], "supplier": sup, "number": f["number"], "date": s(f["date"]), "service_date": s(f["service"]), "due": s(f["due"]), "net": s(f["net"]), "vat": s(vat), "gross": s(f["gross"]), "currency": f["currency"] or "EUR",
                "rate": f"{f['taxes'][0]['rate'].normalize():f}" if len(f["taxes"]) == 1 else None, "iban": f["ibans"][0] if f["ibans"] else None, "vat_id": next((v for v, _, c in f["vat_ids"] if not c), None)})
     return rep

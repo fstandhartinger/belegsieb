@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.formparsers import MultiPartParser
 from . import billing, exports, store
 from .content import PAGES, UI, SAMPLES
-from .engine import check as engine, docs, semantic
+from .engine import check as engine, docs, kosit, semantic
 
 HERE = Path(__file__).parent
 BASE = os.environ.get("BASE_URL", "http://localhost:8000")
@@ -23,12 +23,13 @@ VER = hashlib.sha256(b"".join((HERE / "static" / f).read_bytes() for f in ("app.
 MAX_BODY = 12 * 1024 * 1024
 MultiPartParser.spool_max_size = MAX_BODY + 1024 * 1024  # uploads never roll over to a temporary file on disk
 BOT = re.compile(r"bot|crawl|spider|slurp|preview|headless|curl|wget|python|monitor|uptime|scan|facebookexternal|lighthouse", re.I)
+ENGINE = re.compile(r"https?://(?:[\w-]+\.)*(google|bing|duckduckgo|ecosia|startpage|qwant|yahoo)\.[a-z.]{2,6}(?:/|$)", re.I)  # which search engine a visit came from, counted without any identifier
 _checks = asyncio.Semaphore(8)
 
 
 @asynccontextmanager
 async def life(app):
-    await asyncio.to_thread(store.init); ts = [asyncio.create_task(reconcile()), asyncio.create_task(expire())]; yield; [t.cancel() for t in ts]
+    await asyncio.to_thread(store.init); ts = [asyncio.create_task(reconcile()), asyncio.create_task(expire()), asyncio.create_task(kosit.serve())]; yield; [t.cancel() for t in ts]
 
 
 app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
@@ -104,7 +105,7 @@ async def guard(req: Request, call_next):
 
 def page(req, name, lang, status=200, **kw):
     p = PAGES.get(name, {})
-    ctx = {"t": UI[lang], "lang": lang, "p": p, "name": name, "base": BASE, "v": VER, "path": p.get("path", req.url.path), "alts": p.get("alts", {}), "samples": [{"id": k, "name": s["name"], "hint": s["hint"], "bad": s["bad"]} for k, s in SAMPLES[lang].items()],
+    ctx = {"t": UI[lang], "lang": lang, "p": p, "name": name, "base": BASE, "v": VER, "path": p.get("path", req.url.path), "alts": p.get("alts", {}), "samples": [{"id": k, "name": s["name"], "hint": s["hint"], "bad": s["bad"]} for k, s in SAMPLES[lang].items() if s.get("set") == p.get("samples")],
            "noindex": p.get("noindex", False), "other_url": p.get("alts", {}).get(UI[lang]["other"][1]) or (UI["en" if lang == "de" else "de"]["app"] if name == "app" else "/account?lang=" + UI[lang]["other"][1] if name == "account" else UI["en" if lang == "de" else "de"]["home"]), "year": datetime.now().year, "free": FREE_PER_DAY, **kw}
     return tpl.TemplateResponse(req, p.get("template", name + ".html"), ctx, status_code=status)
 
@@ -121,7 +122,10 @@ def register(name, p):
         if name == "home_en" and "bs_key" not in req.cookies and not req.query_params:
             if re.match(r"\s*de\b", req.headers.get("accept-language", ""), re.I) and not (req.headers.get("referer") or "").startswith(BASE):
                 return RedirectResponse("/de", 302, headers={"Vary": "Accept-Language, Referer", "Cache-Control": "private, no-store"})
-        if not BOT.search(req.headers.get("user-agent", "bot")) and req.method == "GET": asyncio.create_task(ev("view", p["path"], is_internal(req)))
+        if not BOT.search(req.headers.get("user-agent", "bot")) and req.method == "GET": 
+            asyncio.create_task(ev("view", p["path"], is_internal(req)))
+            e = ENGINE.match(req.headers.get("referer", ""))
+            if e: asyncio.create_task(ev("search", e[1].lower() + " " + p["path"], is_internal(req)))
         r = page(req, name, p["lang"])
         if name == "home_en": r.headers["Vary"] = "Accept-Language, Referer"; r.headers["Cache-Control"] = "private, max-age=0"
         return r
@@ -136,6 +140,7 @@ for _n, _p in PAGES.items():
 MSG = {"too_big": ("Die Datei ist größer als 8 MB.", "The file is larger than 8 MB."), "empty": ("Bitte eine Rechnung hochladen oder Text einfügen.", "Please upload an invoice or paste its text."), "timeout": ("Die Datei konnte nicht rechtzeitig gelesen werden. Bitte als PDF mit Textebene oder als Text versuchen.", "The file could not be read in time. Please try a PDF with a text layer or paste the text."),
        "pdf_broken": ("Dieses PDF ist beschädigt und lässt sich nicht öffnen.", "This PDF is damaged and cannot be opened."), "pages": ("Das PDF hat mehr als 50 Seiten. Bitte nur die Rechnung ohne Anlagen hochladen.", "The PDF has more than 50 pages. Please upload the invoice without its attachments."), "pdf_locked": ("Dieses PDF ist passwortgeschützt. Bitte ohne Kennwort speichern.", "This PDF is password protected. Please save it without a password."),
        "no_text": ("Auf dem Beleg war kein lesbarer Text. Bitte schärfer scannen (300 dpi) oder den Text einfügen.", "No readable text on the document. Please scan it more sharply (300 dpi) or paste the text."), "unreadable": ("Das Bild lässt sich nicht lesen.", "The image cannot be read."), "xml_unknown": ("Diese XML-Datei ist keine XRechnung, ZUGFeRD- oder Peppol-Rechnung.", "This XML file is not an XRechnung, ZUGFeRD or Peppol invoice."),
+       "xml_broken": ("Diese XML-Datei ist beschädigt und lässt sich nicht lesen. Bitte beim Absender neu anfordern.", "This XML file is damaged and cannot be read. Please ask the sender for a new one."),
        "type": ("Dateityp nicht unterstützt. Möglich sind PDF, XML, JPG, PNG, WebP, TXT und JSON.", "Unsupported file type. PDF, XML, JPG, PNG, WebP, TXT and JSON work."), "short": ("Das ist zu wenig Text für eine Rechnung.", "That is too little text for an invoice."), "json": ("Das JSON ist ungültig.", "The JSON is invalid."),
        "free_limit": ("Ihre 5 kostenlosen Prüfungen für heute sind verbraucht. Mit BelegSieb Starter prüfen Sie 1.000 Rechnungen im Monat für 29 € netto.", "You have used today's 5 free checks. BelegSieb Starter covers 1,000 invoices a month for €29 net."), "sample_limit": ("Genug Beispiele für heute. Laden Sie eine eigene Rechnung hoch.", "That is enough samples for today. Upload an invoice of your own."),
        "busy": ("Gerade ist viel los. Bitte in ein paar Minuten noch einmal versuchen.", "It is busy right now. Please try again in a few minutes."), "quota": ("Das Monatskontingent ist verbraucht. Sie können im Konto den größeren Plan wählen.", "Your monthly quota is used up. You can switch to the larger plan in your account."), "auth": ("Der Zugangsschlüssel ist ungültig oder das Abo ist beendet.", "The access key is invalid or the subscription has ended."),
@@ -178,7 +183,8 @@ async def run_check(body, lang, files=None):
     d = await docs.load(name, data)
     if len(re.sub(r"\s", "", d["text"])) < 40 and not d["xml"]: raise docs.DocError("short")
     if len(d["text"]) > 200000: d["text"], d["gap"] = d["text"][:200000], d.get("gap") or "long"
-    r = await engine.check(d["text"], d["xml"], d["kind"], d["ocr"], lang, prof, ext, gap=d.get("gap"))
+    form = await kosit.validate(d["raw"], d["xml"]["profile"], d["kind"]) if d["xml"] else {"state": "old" if d.get("old") else "broken" if d.get("broken") else "nothing"} if d["kind"] == "pdf" else None
+    r = await engine.check(d["text"], d["xml"], d["kind"], d["ocr"], lang, prof, ext, gap=d.get("gap"), form=form)
     r["name"] = name or None
     return r
 
@@ -214,7 +220,7 @@ async def api_check(req: Request):
     sample = None if api else SAMPLES[lang].get(str(body.get("sample") or ""))
     undo = lambda: None
     if sample:
-        body, data = {"text": sample["text"], "filename": sample["name"], "profile": sample.get("profile"), "captured": sample.get("captured")}, None
+        body, data = {"text": sample.get("text"), "filename": sample["name"], "profile": sample.get("profile"), "captured": sample.get("captured")}, (HERE / "samples" / sample["file"]).read_bytes() if sample.get("file") else None
         v = visitor(req)
         if await asyncio.to_thread(store.bump, "s:" + v, d, 1000 if is_test(req) else SAMPLE_PER_DAY) is None: return err("sample_limit", lang, 429)
     elif L:
@@ -241,7 +247,7 @@ async def api_check(req: Request):
         if L: L["used"] -= 1
     await ev("sample" if sample else "check", ("paid " if L else "free ") + r["kind"] + " " + r["verdict"], internal or bool(L and L["internal"]))
     r["sample"] = bool(sample)
-    if sample: r["text"] = sample["text"]
+    if sample and sample.get("text"): r["text"] = sample["text"]
     if L: r["quota"] = {"used": L["used"], "limit": L["limit"]}
     elif not sample: r["quota"] = {"used": (await asyncio.to_thread(store.run, "SELECT n FROM rate WHERE bucket=%s AND day=%s", "f:" + v, d, one=True) or (0,))[0], "limit": FREE_PER_DAY}
     return JSONResponse(r)
@@ -339,7 +345,7 @@ async def app_en(req: Request): return await workspace(req, "en")
 async def healthz():
     try: await asyncio.to_thread(store.run, "SELECT 1", one=True)
     except Exception: return JSONResponse({"ok": False}, 503)
-    return {"ok": True, "model_key": bool(os.environ.get("DM_API_KEY")), "stripe": bool(os.environ.get("STRIPE_SECRET_KEY")), "db": "postgres" if store.URL else "memory", "rev": os.environ.get("SOURCE_COMMIT", "")[:12]}
+    return {"ok": True, "format_check": await kosit.ready(), "model_key": bool(os.environ.get("DM_API_KEY")), "stripe": bool(os.environ.get("STRIPE_SECRET_KEY")), "db": "postgres" if store.URL else "memory", "rev": os.environ.get("SOURCE_COMMIT", "")[:12]}
 
 
 @app.get("/stats")

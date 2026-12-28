@@ -8,7 +8,7 @@ ROOT = Path(__file__).parents[2]; sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient
 from app import billing, exports, main, store
 from app.content import PAGES, SAMPLES
-from app.engine import docs, fields, semantic
+from app.engine import docs, fields, kosit, semantic
 
 UA = {"user-agent": "Mozilla/5.0 Chrome/130"}
 SETS = [json.loads(l) for l in (ROOT / "tests/eval/data/set2_blind.jsonl").open()]
@@ -19,6 +19,11 @@ def model(monkeypatch):
     async def ask(text, q):
         return {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else "taxed", "confidence": .99, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": .02 if k in ("bank_change", "holder_differs") else .98} for k in q}
     monkeypatch.setattr(semantic, "ask", ask)
+    async def serve(): pass
+    async def validate(raw, profile, kind=""):
+        bad = b"BuyerReference" not in raw and "xrechnung" in (profile or "")
+        return {"name": kosit.label(profile, kind), "profile": profile, "state": "fail" if bad else "pass", "scope": "full", "schema": True, "errors": int(bad), "warnings": 0, "items": [{"code": "BR-DE-15", "level": "error", "text": "x", "de": "y", "where": "", "n": 1}] if bad else [], "rules": kosit.RULES}
+    monkeypatch.setattr(kosit, "serve", serve); monkeypatch.setattr(kosit, "validate", validate)
 
 @pytest.fixture
 def c():
@@ -245,3 +250,12 @@ def test_checkout_limit(c, monkeypatch):
     assert [go() for _ in range(21)] == [303] * 20 + [429] and go(**{"x-bs-test": main.TEST}) == 303
 
 def test_indexnow(c): assert c.get(f"/{main.INDEXNOW}.txt").text == main.INDEXNOW
+
+def test_erechnung_page(c):
+    h = c.get("/de/xrechnung-zugferd-validator", headers={"referer": "https://www.google.com/"}).text; ids = re.findall(r'data-sample="([\w-]+)"', h); assert ids == ["xr-konto", "zf-iban", "xr-format", "xr-ok"] and 'data-open="1"' in h
+    assert "xr-ok" not in c.get("/de").text
+    got = {i: c.post("/api/check?lang=de", json={"sample": i}).json() for i in ids}
+    k = {i: {f["key"]: f["status"] for f in r["findings"]} for i, r in got.items()}
+    assert got["xr-ok"]["verdict"] == "clean" and k["xr-konto"]["iban_known"] == "fail" and k["xr-konto"]["format"] == "ok" and k["zf-iban"]["xml"] == "fail" and k["xr-format"]["format"] == "warn" and all(r["view"] for r in got.values()), k
+    time.sleep(.2); rows = c.get("/stats", headers={"authorization": "Bearer stat"}).json()["rows"]
+    assert any(r["event"] == "search" and r["detail"] == "google /de/xrechnung-zugferd-validator" for r in rows)

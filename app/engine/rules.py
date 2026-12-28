@@ -33,7 +33,7 @@ LAB = {"f_skip": ("Erfasste Werte", "Captured values"), "gap": ("Vollständigkei
        "tax_id": ("Steuernummer / USt-IdNr.", "VAT ID / tax number"), "number": ("Rechnungsnummer", "Invoice number"), "date": ("Rechnungsdatum", "Invoice date"), "service": ("Leistungsdatum / Zeitraum", "Date of supply / period"),
        "goods": ("Leistungsbeschreibung", "Description of goods / services"), "items": ("Positionen", "Line items"), "rate": ("Steuersatz", "VAT rate"), "vat": ("Umsatzsteuerbetrag", "VAT amount"), "gross": ("Netto + USt = Brutto", "Net + VAT = gross"),
        "vat_case": ("Steuerliche Behandlung", "VAT treatment"), "iban": ("IBAN", "IBAN"), "iban_known": ("IBAN gegen Stammdaten", "IBAN against master data"), "bank_change": ("Hinweis auf geänderte Bankdaten", "Notice of changed bank details"),
-       "due": ("Fälligkeit", "Due date"), "limit": ("Betragsgrenze", "Amount limit"), "xml": ("E-Rechnung: XML gegen PDF", "E-invoice: XML against PDF"), "own": ("Empfänger gegen Mandant", "Recipient against client"),
+       "due": ("Fälligkeit", "Due date"), "limit": ("Betragsgrenze", "Amount limit"), "format": ("E-Rechnungs-Format", "E-invoice format"), "xml": ("E-Rechnung: XML gegen PDF", "E-invoice: XML against PDF"), "own": ("Empfänger gegen Mandant", "Recipient against client"),
        "f_supplier": ("Lieferant", "Supplier"), "f_vat_id": ("USt-IdNr.", "VAT ID"), "f_number": ("Rechnungsnummer", "Invoice number"), "f_date": ("Rechnungsdatum", "Invoice date"), "f_service_date": ("Leistungsdatum", "Date of supply"),
        "f_net": ("Netto", "Net"), "f_vat": ("USt-Betrag", "VAT amount"), "f_gross": ("Brutto", "Gross"), "f_iban": ("IBAN", "IBAN"), "f_due": ("Fälligkeit", "Due date"), "f_currency": ("Währung", "Currency")}
 REF = {"doc": ("§ 14 Abs. 1", "Art. 218"), "supplier": ("§ 14 Abs. 4 Nr. 1", "Art. 226 (5)"), "recipient": ("§ 14 Abs. 4 Nr. 1", "Art. 226 (5)"), "tax_id": ("§ 14 Abs. 4 Nr. 2", "Art. 226 (3)"), "date": ("§ 14 Abs. 4 Nr. 3", "Art. 226 (1)"),
@@ -54,7 +54,7 @@ class Report:
                           "action": act[self.i] if act else None, "ask": sup[self.i] if sup else None})
 
 
-def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=None, today=None, ocr=False, gap=None, skipped=()):
+def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=None, today=None, ocr=False, gap=None, skipped=(), form=None):
     profile, today, i = profile or {}, today or date.today(), 0 if lang == "de" else 1
     own_ids = [v for v, _, c in f["vat_ids"] if not c]
     lands = {v[:2] for v in own_ids} or ({"DE"} if f["tax_no"] else {x[:2] for x in f["ibans"]})
@@ -154,6 +154,9 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
             R.add("vat", "fail", m(t["tax"]), f"{rp(t)} % von {m(base)} sind {m(exp)}. Ausgewiesen sind {m(t['tax'])}, also {m(abs(t['tax'] - exp))} zu {'viel' if t['tax'] > exp else 'wenig'}.", f"{rp(t)}% of {m(base)} is {m(exp)}. The invoice shows {m(t['tax'])}, which is {m(abs(t['tax'] - exp))} too {'much' if t['tax'] > exp else 'little'}.",
                   act=("Berichtigte Rechnung anfordern. Zu viel ausgewiesene Steuer ist nicht als Vorsteuer abziehbar.", "Request a corrected invoice. Overstated VAT is not deductible as input VAT."), sup=(f"den korrekten Umsatzsteuerbetrag (rechnerisch {m(exp)} statt {m(t['tax'])})", f"the correct VAT amount (calculated {m(exp)} instead of {m(t['tax'])})"))
         else: R.add("vat", "ok", m(totalvat), "Steuerbetrag nachgerechnet, stimmt.", "VAT amount recalculated and correct.")
+    elif xml and totalvat == 0 and any((t["cat"] or "S") != "S" for t in xml["taxes"]):
+        why = next((t["reason"] for t in xml["taxes"] if t["reason"]), None)
+        R.add("vat", "ok", m(totalvat), "Keine Umsatzsteuer berechnet" + (f": {why[:160]}" if why else ", die XML nennt dafür eine steuerfreie Kategorie."), "No VAT charged" + (f": {why[:160]}" if why else ", the XML names an exempt category for this."))
     elif totalvat is not None and net:
         pct = totalvat / net * 100
         near = next((r for r in (known_rates or RATES["DE"]) if r and abs(q(net * r / 100) - totalvat) <= Decimal("0.03")), None)
@@ -215,18 +218,23 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     if lim > 0 and gross is not None and gross > lim: R.add("limit", "warn", m(gross), f"Über Ihrer Freigabegrenze von {m(lim)}.", f"Above your approval limit of {m(lim)}.", act=("Zweite Freigabe einholen.", "Get a second approval."))
     # ---- hybrid e-invoice: XML is legally leading, PDF is what people read
     if xml and visible is not None and xml.get("_hybrid"):
-        diffs, vf = [], xml["_visible"]
+        # A value counts as contradicting only if the PDF does not show the XML value anywhere: a customer number read as the invoice number is no contradiction.
+        diffs, vf, vt = [], xml["_visible"], xml.get("_text") or ""
+        flat = re.sub(r"\s", "", vt).upper()
+        shown = lambda a: any(re.search(r"(?<![\d.,])" + re.escape(s) + r"(?![\d])", vt) for s in (fmt(abs(a), "de"), fmt(abs(a), "en"), f"{abs(q(a)):.2f}", f"{abs(q(a)):.2f}".replace(".", ","), fmt(abs(a), "de").replace(".", " "), fmt(abs(a), "de").replace(".", "\u00a0")))
+        named = lambda s: re.search(r"(?<![A-Z0-9])" + r"\s*".join(re.escape(c) for c in re.sub(r"\s", "", s).upper()) + r"(?![A-Z0-9])", vt.upper())
         for k, a, b in (("gross", xml["gross"], vf["gross"]), ("net", xml["net"], vf["net"])):
-            if a is not None and b is not None and abs(a - b) > C: diffs.append(f"{LAB['f_' + k][i]}: XML {m(a)} / PDF {m(b)}")
-        if xml["number"] and vf["number"] and norm(xml["number"]) != norm(vf["number"]): diffs.append(f"{LAB['number'][i]}: XML {xml['number']} / PDF {vf['number']}")
+            if a is not None and b is not None and abs(a - b) > C and not shown(a): diffs.append(f"{LAB['f_' + k][i]}: XML {m(a)} / PDF {m(b)}")
+        if xml["number"] and vf["number"] and norm(xml["number"]) != norm(vf["number"]) and not named(xml["number"]): diffs.append(f"{LAB['number'][i]}: XML {xml['number']} / PDF {vf['number']}")
         xi = [re.sub(r"\s", "", x).upper() for x in xml["ibans"]]
-        if xi and vf["ibans"] and not set(xi) & set(vf["ibans"]): diffs.append(f"IBAN: XML {pretty(xi[0])} / PDF {pretty(vf['ibans'][0])}")
+        if xi and vf["ibans"] and not set(xi) & set(vf["ibans"]) and not any(x in flat for x in xi): diffs.append(f"IBAN: XML {pretty(xi[0])} / PDF {pretty(vf['ibans'][0])}")
         if diffs: R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + "; ".join(diffs), "The XML and the visible PDF contradict each other. " + "; ".join(diffs), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match"))
         else: R.add("xml", "ok", xml["format"], "Beträge, Nummer und IBAN stimmen in XML und PDF überein.", "Amounts, number and IBAN match in XML and PDF.")
+    if form: _format(R, form)
     # ---- second check of values captured by another tool
     if extracted: _captured(R, f, sem, extracted, lang, i)
     if skipped: R.add("f_skip", "info" if extracted else "warn", ", ".join(skipped), "Diese erfassten Werte wurden nicht mit der Rechnung verglichen.", "These captured values were not compared with the invoice.", act=("Feldnamen wie number, date, net, vat, gross, iban oder due verwenden.", "Use field names such as number, date, net, vat, gross, iban or due."))
-    if d and d["choice"] not in ("invoice", "credit_note") and d["p"] >= .6: R.rows = [r for r in R.rows if r["key"] in ("doc", "iban", "iban_known", "bank_change", "own", "limit") or r["status"] in ("ok", "info") or r["key"].startswith("f_")]
+    if d and d["choice"] not in ("invoice", "credit_note") and d["p"] >= .6: R.rows = [r for r in R.rows if r["key"] in ("doc", "iban", "iban_known", "bank_change", "own", "limit", "format") or r["status"] in ("ok", "info") or r["key"].startswith("f_")]
     if gap == "model": R.add("gap", "warn", None, "Ein Teil der KI-Prüfung war gerade nicht erreichbar.", "Part of the AI check was not reachable just now.", act=("Bitte noch einmal prüfen.", "Please check again."))
     elif gap: R.add("gap", "warn", None, "Der Beleg konnte nicht vollständig geprüft werden. Das Ergebnis gilt nur für den gelesenen Teil.", "The document could not be checked completely. The result only covers the part that was read.", act=("Nur die Rechnungsseiten hochladen oder den Rest von Hand prüfen.", "Upload the invoice pages only or check the rest by hand."))
     if ocr:  # a misread digit must not look like a mistake of the supplier
@@ -240,6 +248,27 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     R.rows.sort(key=lambda r: order[r["status"]])
     asks = [r["ask"] for r in R.rows if r["ask"] and r["status"] in ("fail", "warn")]
     return {"verdict": verdict, "fails": fails, "warns": warns, "findings": R.rows, "asks": asks, "model_ok": not offline and gap != "model", "regime": regime}
+
+
+def _format(R, F):
+    """Row for the format check. A broken schema means the file is no e-invoice; a broken business rule only has to be looked at."""
+    st, n, name = F["state"], F.get("errors", 0), F.get("name")
+    core = F.get("scope") == "core"
+    if st == "pass":
+        w = F["warnings"]
+        R.add("format", "ok", name, (("Die Kernregeln der EN 16931 sind erfüllt. Zusatzregeln dieses Profils wurden nicht geprüft." if core else "Die offizielle KoSIT-Prüfung ist bestanden.") + (f" {w} Hinweis{'e' if w > 1 else ''} ohne Folgen für die Annahme." if w else "")),
+              (("The core rules of EN 16931 are met. Additional rules of this profile were not checked." if core else "The official KoSIT validation is passed.") + (f" {w} notice{'s' if w > 1 else ''} without effect on acceptance." if w else "")))
+    elif st == "fail" and not F["schema"]:
+        R.add("format", "fail", name, "Die XML-Datei hält das vorgeschriebene technische Schema nicht ein.", "The XML file does not follow the required technical schema.", act=("Korrigierte E-Rechnung anfordern.", "Request a corrected e-invoice."), sup=("eine E-Rechnung, die das technische Schema einhält", "an e-invoice that follows the technical schema"))
+    elif st == "fail":
+        codes = ", ".join(i["code"] for i in F["items"] if i["level"] == "error")[:200]
+        R.add("format", "warn", name, f"{n} Regel{'n' if n > 1 else ''} der KoSIT-Prüfung verletzt: {codes}.", f"{n} rule{'s' if n > 1 else ''} of the KoSIT validation broken: {codes}.", act=("Ansehen, ob eine Pflichtangabe betroffen ist. Dann eine korrigierte E-Rechnung anfordern.", "See whether a mandatory detail is affected. If so, request a corrected e-invoice."), sup=(f"eine E-Rechnung ohne diese Regelverstöße: {codes}", f"an e-invoice without these rule violations: {codes}"))
+    elif st == "notinvoice": R.add("format", "warn", name, "Dieses ZUGFeRD-Profil enthält nicht alle Rechnungsangaben und gilt in Deutschland nicht als E-Rechnung.", "This ZUGFeRD profile does not hold all invoice details and does not count as an e-invoice in Germany.", act=("Rechnung mindestens im Profil BASIC anfordern, wenn eine E-Rechnung nötig ist.", "Request at least the BASIC profile if an e-invoice is required."))
+    elif st == "old": R.add("format", "warn", "ZUGFeRD 1.0", "Das PDF enthält Daten nach dem alten Standard ZUGFeRD 1.0. In Deutschland zählt ZUGFeRD erst ab Version 2.0.1 als E-Rechnung.", "The PDF holds data in the old ZUGFeRD 1.0 standard. In Germany ZUGFeRD counts as an e-invoice from version 2.0.1.", act=("Aktuelles Format anfordern, wenn eine E-Rechnung nötig ist.", "Request a current format if an e-invoice is required."))
+    elif st == "broken": R.add("format", "fail", None, "Im PDF steckt eine XML-Datei, sie ist aber beschädigt und nicht lesbar.", "The PDF holds an XML file, but it is damaged and cannot be read.", act=("Korrigierte E-Rechnung anfordern.", "Request a corrected e-invoice."), sup=("eine E-Rechnung mit lesbarer XML-Datei", "an e-invoice with a readable XML file"))
+    elif st == "nothing": R.add("format", "info", "PDF", "Im PDF stecken keine Rechnungsdaten (XML). Es ist eine sonstige Rechnung, keine E-Rechnung.", "The PDF holds no invoice data (XML), so it is not an e-invoice.")
+    elif st == "down": R.add("format", "warn", name, "Die Formatprüfung war gerade nicht erreichbar.", "The format check was not reachable just now.", act=("Bitte in einer Minute noch einmal prüfen.", "Please check again in a minute."))
+    else: R.add("format", "info", name, "Für dieses Profil gibt es in der KoSIT-Prüfung keine Regeln. Der Inhalt wurde trotzdem geprüft.", "The KoSIT validation has no rules for this profile. The content was checked all the same.")
 
 
 def _captured(R, f, sem, extracted, lang, i):

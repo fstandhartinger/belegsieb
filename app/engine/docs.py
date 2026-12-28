@@ -55,8 +55,8 @@ async def load(name, data):
     head = data[:1024].lstrip(b"\xef\xbb\xbf \r\n\t")
     if b"%PDF-" in data[:1024]:
         pages = await pdf_text(data)
-        rc, xml = await _run([sys.executable, "-I", os.path.join(os.path.dirname(__file__), "pdfxml.py")], data, 15)
-        fields = parse_xml(xml) if rc == 0 and xml.strip() else None
+        rc_xml, xml = await _run([sys.executable, "-I", os.path.join(os.path.dirname(__file__), "pdfxml.py")], data, 15)
+        fields = parse_xml(xml) if rc_xml == 0 and xml.strip() else None
         size = lambda t: len(re.sub(r"\s", "", t))
         empty = [n for n, t in enumerate(pages) if size(t) < 40]
         ocr, gap = False, None
@@ -69,15 +69,15 @@ async def load(name, data):
         if len(empty) > OCR_PAGES: gap = "pages"
         text = "\n".join(pages)
         if size(text) < 30 and not fields: raise DocError("no_text")
-        return {"text": text, "xml": fields, "kind": "zugferd" if fields else "pdf", "ocr": ocr, "gap": gap}
+        return {"text": text, "xml": fields, "kind": "zugferd" if fields else "pdf", "ocr": ocr, "gap": gap, "raw": xml if fields else None, "old": not fields and rc_xml == 0 and b"CrossIndustryDocument" in xml, "broken": not fields and rc_xml == 0 and bool(xml.strip())}
     if head[:4] in (b"\x89PNG", b"RIFF") or head[:3] == b"\xff\xd8\xff":
         text = await ocr_image(data)
         if len(re.sub(r"\s", "", text)) < 30: raise DocError("no_text")
         return {"text": text, "xml": None, "kind": "image", "ocr": True}
     if head[:1] == b"<":
         fields = parse_xml(data)
-        if not fields: raise DocError("xml_unknown")
-        return {"text": xml_as_text(fields), "xml": fields, "kind": "xrechnung", "ocr": False}
+        if not fields: raise DocError("xml_unknown" if _wellformed(data) else "xml_broken")
+        return {"text": xml_as_text(fields), "xml": fields, "kind": "xrechnung", "ocr": False, "raw": data}
     try: text = data.decode("utf-8")
     except UnicodeDecodeError:
         if b"\x00" in data[:4096]: raise DocError("type")
@@ -137,6 +137,12 @@ def _adj(nodes, flag, amount):
 def _addr(street, plz, city, country): return ", ".join(x for x in [street, " ".join(y for y in (plz, city) if y), country] if x)
 
 
+def _wellformed(raw):
+    try: ET.fromstring(raw); return True
+    except ET.ParseError: return False
+    except Exception: return True  # entities and the like are refused, not broken
+
+
 def parse_xml(raw):
     try: root = ET.fromstring(raw)
     except Exception: return None
@@ -168,7 +174,7 @@ def _cii(r):
                       "price": _per(_n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount")), _n(_t(li, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity"))),
                       "adj": _adj(_all(li, "SpecifiedLineTradeSettlement/SpecifiedTradeAllowanceCharge"), "ChargeIndicator/Indicator", "ActualAmount"),
                       "total": _n(_t(li, "SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"))})
-    return {"format": "CII", "type": _t(doc, "TypeCode"), "number": _t(doc, "ID"), "date": _d(_t(doc, "IssueDateTime/DateTimeString")),
+    return {"format": "CII", "profile": _t(r, "ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID"), "ref": _t(ag, "BuyerReference"), "notes": [x for x in (_t(n, "Content") for n in _all(doc, "IncludedNote")) if x], "terms": _t(se, "SpecifiedTradePaymentTerms/Description"), "type": _t(doc, "TypeCode"), "number": _t(doc, "ID"), "date": _d(_t(doc, "IssueDateTime/DateTimeString")),
             "seller": party(_find(ag, "SellerTradeParty")), "buyer": party(_find(ag, "BuyerTradeParty")),
             "service_date": _d(_t(de, "ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString")) if de is not None else None,
             "service_from": _d(_t(per, "StartDateTime/DateTimeString")) if per is not None else None,
@@ -207,11 +213,18 @@ def _ubl(r, name):
         qty, price = _n(_t(li, "InvoicedQuantity") or _t(li, "CreditedQuantity")), _per(_n(_t(li, "Price/PriceAmount")), _n(_t(li, "Price/BaseQuantity")))
         lines.append({"desc": _t(li, "Item/Name"), "qty": qty, "price": price, "adj": _adj(_all(li, "AllowanceCharge"), "ChargeIndicator", "Amount"), "total": _n(_t(li, "LineExtensionAmount"))})
     pay = [(_t(x, "PayeeFinancialAccount/ID"), _t(x, "PayeeFinancialAccount/Name")) for x in _all(r, "PaymentMeans")]
-    return {"format": "UBL", "type": _t(r, name + "TypeCode") or ("381" if name == "CreditNote" else "380"), "number": _t(r, "ID"), "date": _d(_t(r, "IssueDate")),
+    return {"format": "UBL", "profile": _t(r, "CustomizationID"), "ref": _t(r, "BuyerReference"), "notes": [n.text.strip() for n in _all(r, "Note") if n.text and n.text.strip()], "terms": _t(r, "PaymentTerms/Note"), "type": _t(r, name + "TypeCode") or ("381" if name == "CreditNote" else "380"), "number": _t(r, "ID"), "date": _d(_t(r, "IssueDate")),
             "seller": party("AccountingSupplierParty"), "buyer": party("AccountingCustomerParty"),
             "service_date": _d(_t(r, "Delivery/ActualDeliveryDate")), "service_from": _d(_t(r, "InvoicePeriod/StartDate")), "service_to": _d(_t(r, "InvoicePeriod/EndDate")),
             "due": _d(_t(r, "DueDate")), "currency": _t(r, "DocumentCurrencyCode"), "ibans": [p[0] for p in pay if p[0]], "holder": next((p[1] for p in pay if p[1]), None),
             "adj": (_n(_t(tot, "ChargeTotalAmount")) or 0) - (_n(_t(tot, "AllowanceTotalAmount")) or 0), "n_lines": len(lines), "net": _n(_t(tot, "TaxExclusiveAmount")), "vat": tax_total, "gross": _n(_t(tot, "TaxInclusiveAmount")), "payable": _n(_t(tot, "PayableAmount")), "taxes": taxes, "lines": lines}
+
+
+def view(f):
+    """The invoice data of the XML as plain values, so that the browser can show a readable invoice."""
+    s = lambda v: None if v is None else f"{v:f}" if isinstance(v, Decimal) else str(v)[:2000]
+    return {**{k: s(f[k]) for k in ("type", "number", "date", "service_date", "service_from", "service_to", "due", "currency", "net", "vat", "gross", "payable", "holder", "ref", "terms")}, "adj": s(f["adj"] or None), "seller": {k: s(v) for k, v in f["seller"].items()}, "buyer": {k: s(v) for k, v in f["buyer"].items()},
+            "ibans": f["ibans"][:5], "notes": [s(n) for n in f["notes"][:10]], "taxes": [{k: s(t[k]) for k in ("rate", "base", "tax", "reason")} for t in f["taxes"][:20]], "lines": [{k: s(l[k]) for k in ("desc", "qty", "price", "total")} for l in f["lines"][:300]], "n_lines": f["n_lines"]}
 
 
 def xml_as_text(f):
@@ -231,4 +244,6 @@ def xml_as_text(f):
     L.append(f"Nettobetrag: {f['net']} {f['currency'] or ''}\nGesamtbetrag brutto: {f['gross']} {f['currency'] or ''}")
     for i in f["ibans"]: L.append("IBAN: " + i)
     if f["holder"]: L.append("Kontoinhaber: " + f["holder"])
+    for n in f.get("notes", [])[:10]: L.append("Hinweis: " + n[:2000])
+    if f.get("terms"): L.append("Zahlungsbedingungen: " + f["terms"][:1000])
     return "\n".join(L)
