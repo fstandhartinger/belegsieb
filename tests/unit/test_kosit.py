@@ -439,7 +439,7 @@ def test_amount_to_pay_above_its_terms():
 NET_WORDS = ['vom Rechnungsbetrag netto','vom Rechnungsbetrag (netto)','vom Netto-Rechnungsbetrag','auf den Nettobetrag','auf den Nettowarenwert','auf Netto','auf den Betrag ohne MwSt.','vom Rechnungsbetrag ohne Umsatzsteuer','auf den Gesamtbetrag vor Steuern','vom Betrag exkl. USt','auf den Rechnungsbetrag zzgl. MwSt.','of the net amount','on the amount excluding VAT','auf den Warenwert','auf die Nettosumme','vom Gesamtbetrag netto','auf Nettobasis','(Skontobasis: Nettobetrag)','(Basis netto)']
 GROSS_WORDS = ['vom Rechnungsbetrag','auf den Gesamtbetrag','vom Bruttobetrag','auf die Rechnungssumme','vom Endbetrag','auf den Rechnungsbetrag inkl. MwSt.','of the invoice total','on the total amount','','auf den Zahlbetrag','vom Rechnungsbetrag brutto','innerhalb von 10 Tagen']
 SAVE_FORMS = ['2 % Skonto {n}|Abzug {s} EUR','2 % Skonto {n}: Abzug {s} EUR','Skonto 2 % {n}: {s} EUR','2 % Skonto {n}|bei Zahlung innerhalb von 10 Tagen|Abzug {s} EUR','Abzug {s} EUR|2 % Skonto {n}','Skontobetrag {s} EUR (2 % {n})','2 % Skonto {n} = {s} EUR']
-PAY_FORMS = ['2 % Skonto {n}|Zahlbetrag {s} EUR','2 % Skonto {n}: Zahlbetrag {s} EUR','Zahlbetrag {s} EUR (2 % Skonto {n})','2 % Skonto {n}, zu zahlen {s} EUR','Zahlbetrag nach Abzug von 2 % Skonto {n}: {s} EUR','2 % Skonto {n}|Zahlbar bis 05.12.2026: {s} EUR']
+PAY_FORMS = ['Zahlbetrag {s} EUR|2 % Skonto {n}','Zu zahlen: {s} EUR|Bei Zahlung innerhalb von 10 Tagen|2 % Skonto {n}','Alternativ: Zahlbetrag {s} EUR|2 % Skonto {n} bei Zahlung innerhalb von 10 Tagen','2 % Skonto {n}|Zahlbetrag {s} EUR','2 % Skonto {n}: Zahlbetrag {s} EUR','Zahlbetrag {s} EUR (2 % Skonto {n})','2 % Skonto {n}, zu zahlen {s} EUR','Zahlbetrag nach Abzug von 2 % Skonto {n}: {s} EUR','2 % Skonto {n}|Zahlbar bis 05.12.2026: {s} EUR']
 def test_base_named_in_words():
     bad = lambda t, n, s: any(v in ("open", "diff", "skonto") for v in roles((), t.format(n=n, s=s).split("|")).values()); missed, false = [], []
     for words, forms, right, wrong in ((NET_WORDS, SAVE_FORMS, "14,88", ["17,71"]), (GROSS_WORDS, SAVE_FORMS, "17,71", ["14,88"]), (NET_WORDS, PAY_FORMS, "870,48", ["867,65", "729,12"]), (GROSS_WORDS, PAY_FORMS, "867,65", ["870,48"])):
@@ -448,6 +448,12 @@ def test_base_named_in_words():
     assert missed == [] and false == []
 
 def test_unknown_base_is_not_confirmed():
-    for n in ("auf den Lohnanteil", "auf Materialkosten", "(netto)"):
+    for n in ("auf den Lohnanteil", "auf Materialkosten", "(netto)", "auf den Rechnungsbetrag ohne Versandkosten", "vom Gesamtbetrag abzüglich Fremdleistungen"):
         t = f"2 % Skonto {n}\nAbzug 17,71 EUR"
         assert hybrid.compare({"number": None, "net": Decimal("744"), "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), t)["terms"][2] == [(Decimal("17.71"), None, None)]
+
+def test_two_offers_with_different_bases():
+    bad = lambda t: any(v in ("open", "diff", "skonto") for v in roles((), t.split("|")).values())
+    for t in ("2 % Skonto auf den Nettobetrag|Abzug 14,88 EUR|3 % Skonto vom Rechnungsbetrag|Zahlbetrag {}", "Abzug 14,88 EUR (2 % Skonto auf den Nettobetrag)|3 % Skonto vom Rechnungsbetrag|Zahlbetrag {}"):
+        assert not bad(t.format("858,80 EUR")) and bad(t.format("863,04 EUR"))
+    t = "2 % Skonto auf den Nettobetrag: Abzug 14,88 EUR, Abzug {} EUR (3 % Skonto vom Rechnungsbetrag)"; assert not bad(t.format("26,56")) and bad(t.format("22,32"))
