@@ -1,11 +1,13 @@
 """Compare the XML of a hybrid e-invoice with its visible PDF by the role a value has, not by its mere presence.
 Every field ends as: same (named as such, nothing contradicts) | seen (printed, but without a clear name) | open (contradicting or unclear) | diff | None (nothing comparable)."""
 import re
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from .fields import money
 
 # lines that speak about another document or about something no longer valid
 PAST = re.compile(r"\b(?:vorherig|vorig|vorangegangen|ursprünglich|früher|bisherig|alte[nrs]?\b|storn|korrigiert|berichtigt|ersetzt|bezug|nicht mehr|ungültig|zu(?:r)? rechnung\b|gemäß rechnung|previous|prior|original|former|replaces|old\b|no longer|cancel|refers? to)", re.I)
+# "Korrigierter Rechnungsbetrag" is the value that counts now
+FIXED = re.compile(r"\b(?:korrigierte|berichtigte|corrected)[rsn]?\s+(?=rechnungsbetrag|rechnungssumme|rechnungsnummer|gesamt|endbetrag|zahlbetrag|netto|brutto|iban|bank|invoice (?:number|total)|total|amount)", re.I)
 NAME = r"(?:rechnungs?[-\s]?(?:nummer|nr\b\.?|no\b\.?)|(?:rechnung|gutschrift)\s*(?:\([^)\n]{0,40}\)\s*){0,2}nr\.|invoice\s*(?:number|no\b\.?|nr\b\.?|#))\s*[:#]?\s*"
 NUM = re.compile(NAME + r"((?=[A-Za-z\-/_.]{0,12}\d)[A-Za-z0-9][A-Za-z0-9\-/_.]{0,34})", re.I)
 AMOUNT = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)[.,]\d{2}(?![\d]|[.,]\d)")
@@ -42,18 +44,19 @@ def _amounts(lines):
     return out
 
 
-def _resolve(x, named, seen, past, known, credit, vis):
-    eq = lambda a: abs(abs(a) - abs(x)) <= C
+def _resolve(x, named, seen, past, parts, credit, vis):
+    """parts: other amounts of the XML that may rightly carry the same name (net per VAT rate)."""
+    x = x.quantize(C, ROUND_HALF_UP); eq = lambda a: abs(a) == abs(x)
     flip = lambda a: a != 0 and (a < 0) != (x < 0) and not credit
-    hit = [a for a in named if eq(a)]; other = [a for a in named if not eq(a) and not any(abs(abs(a) - k) <= C for k in known)]
+    hit = [a for a in named if eq(a)]; other = [a for a in named if not eq(a) and abs(a) not in parts]
     turned = next((a for a in hit if flip(a)), None)
     if turned is not None: return "open", turned
-    if other: return ("open" if hit or any(map(eq, seen)) else "diff"), other[0]
+    if other: return ("open" if hit or any(map(eq, seen)) or abs(abs(other[0]) - abs(x)) <= C else "diff"), other[0]
     if hit: return "same", x
     if any(eq(a) and not flip(a) for a in seen): return "seen", x
     if named: return "diff", named[0]
     if any(map(eq, seen + past)): return "open", None
-    return ("diff", vis) if vis is not None and not any(abs(abs(vis) - k) <= C for k in known + [abs(x)]) else (None, None)
+    return ("diff", vis) if vis is not None and not eq(vis) else (None, None)
 
 
 def _number(x, vis, now, past):
@@ -66,7 +69,7 @@ def _number(x, vis, now, past):
             if after.match(l[m.end():].upper()): hit = True
             elif n := NUM.match(l, m.start()): other = other or n[1].rstrip(".-/_")
     here = any(word.search(l.upper()) for l in now)
-    if other: return ("open" if here or key(other) == key(x) or key(x).startswith(key(other)) else "diff"), other
+    if other: return ("open" if here or key(other) == key(x) or key(x).startswith(key(other)) or key(x).endswith(key(other)) or key(other).endswith(key(x)) else "diff"), other
     if hit: return "same", x
     if here: return "seen", x
     if vis and key(vis) == key(x): return "open", vis
@@ -96,19 +99,20 @@ def _iban(xi, vis, now):
 
 def compare(xml, vis, text):
     lines = [l for l in text.splitlines() if l.strip()]
-    now, past = [l for l in lines if not PAST.search(l)], [l for l in lines if PAST.search(l)]
+    gone = lambda l: PAST.search(FIXED.sub(" ", l)); now, past = [l for l in lines if not gone(l)], [l for l in lines if gone(l)]
     res, a = {}, _amounts(now); old = [v for _, v, _ in _amounts(past)]; credit = xml.get("type") in ("381", "384", "389")
     of = lambda *r: [v for k, v, _ in a if k in r]
     if xml["number"]: res["number"] = _number(xml["number"], vis["number"], now, past)
     net, gross, due = xml["net"], xml["gross"], xml.get("payable")
-    parts = [t.get(k) for t in xml.get("taxes") or [] for k in ("base", "tax")] + [l.get("total") for l in xml.get("lines") or []] + [xml.get("vat"), xml.get("adj")]
-    if None not in (net, xml.get("adj")): parts.append(net - xml["adj"])
-    known = lambda *more: [abs(v) for v in parts + list(more) if v is not None]
-    printed = lambda v: v if v is not None and any(abs(abs(v) - abs(y)) <= C for _, y, _ in a) else None
-    if gross is not None: res["gross"] = _resolve(gross, of("gross"), of(""), old, known(net, due), credit, printed(vis["gross"]))
+    # the reading of the whole page only counts when that amount is printed and is not simply another amount of this invoice
+    known = {abs(v) for v in [t.get(k) for t in xml.get("taxes") or [] for k in ("base", "tax")] + [l.get("total") for l in xml.get("lines") or []] + [net, gross, due, xml.get("vat"), xml.get("adj")] if v is not None}
+    printed = lambda v: v if v is not None and abs(v) not in known and any(abs(v) == abs(y) for _, y, _ in a) else None
+    if gross is not None: res["gross"] = _resolve(gross, of("gross"), of(""), old, (), credit, printed(vis["gross"]))
     # an amount due is only compared when the PDF names one
-    if due is not None and of("due"): res["payable"] = _resolve(due, of("due"), of(""), old, known(), credit, None)
-    if net is not None: res["net"] = _resolve(net, [v for k, v, pct in a if k == "net" and not pct], of("", "net", "other"), old, known(), credit, printed(vis["net"]))
+    if due is not None and of("due"): res["payable"] = _resolve(due, of("due"), of(""), old, (), credit, None)
+    if net is not None:
+        bases = [abs(t["base"]) for t in xml.get("taxes") or [] if t.get("base") is not None] + ([abs(net - xml["adj"])] if xml.get("adj") else [])
+        res["net"] = _resolve(net, [v for k, v, pct in a if k == "net" and not pct], of("", "net", "other"), old, bases, credit, printed(vis["net"]))
     xi = [re.sub(r"\s", "", b).upper() for b in xml["ibans"]]
     if xi and vis["ibans"]: res["iban"] = _iban(xi, vis["ibans"], now)
     return {k: (st, xml["ibans"] and xi[0] if k == "iban" else xml[k], pdf) for k, (st, pdf) in res.items()}

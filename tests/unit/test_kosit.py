@@ -83,6 +83,12 @@ def roles(swap=(), more=(), **xml):
     ("number", "open", ("2026-1190", "20261190"), [], {}), ("number", "diff", ("2026-1190", "2026-1190-2"), [], {}), ("number", "open", ("Rechnungsnummer: 2026-1190", "Rechnungsnummer: 2026 1190"), [], {}),
     ("iban", "diff", (), ["Zahlung bitte ausschließlich auf IBAN " + B2], {}), ("iban", "open", (), ["Zahlung bitte auf", "IBAN " + B2], {}), ("iban", "seen", (), ["Volksbank Passau IBAN " + B2], {}),
     ("iban", "diff", (B1, B2), ["Vorherige IBAN " + B1], {}),
+    # critic r8: a second total that happens to equal the net or VAT amount, and one cent
+    ("gross", "open", (), ["Rechnungsbetrag 744,00 EUR"], {}), ("gross", "open", (), ["Rechnungsbetrag 141,36 EUR"], {}), ("gross", "open", ("885,36", "885,37"), [], {}),
+    ("net", "open", ("Nettobetrag 744,00", "Nettobetrag 744,01"), [], {}), ("payable", "open", (), ["Zu zahlen 885,37 EUR"], {}), ("payable", "diff", (), ["Zu zahlen 141,36 EUR"], {}),
+    ("net", "same", (), ["Netto Lebensmittel 44,00 EUR", "Netto Möbel 700,00 EUR"], {"taxes": [{"base": Decimal("44")}, {"base": Decimal("700")}]}),
+    ("gross", "open", (), ["Korrigierter Rechnungsbetrag 985,36 EUR"], {}), ("gross", "same", (), ["Vorheriger Rechnungsbetrag 985,36 EUR", "Korrigierte Rechnung Nr. 2026-1100 vom 01.11.2026"], {}),
+    ("number", "same", (), ["Korrigierte Rechnung Nr. 2026-1100 vom 01.11.2026"], {}), ("number", "open", ("2026-1190", "RE-2026-1190"), [], {}),
     # ordinary layouts must not raise an alarm
     ("gross", "same", (), ["Anzahlung 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("payable", "same", (), ["Anzahlung 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}),
     ("gross", "same", ("Rechnungsbetrag 885,36", "Gesamtbetrag inkl. 19 % MwSt 885,36"), ["Gesamtbetrag abzgl. 3 % Skonto 858,80 EUR"], {}), ("gross", "same", ("885,36", "-885,36"), [], {"type": "381"}),
