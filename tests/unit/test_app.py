@@ -80,7 +80,9 @@ def test_billing_flow(c, monkeypatch):
         if p == "checkout/sessions": return {"url": "https://checkout.stripe.com/x"}
         if p.startswith("checkout/sessions/"): return ses
         if p.startswith("subscriptions/"): return sub
-        if p == "invoices/search": return {"data": [{"customer_email": "A@b.de", "subscription": "sub_1"}]}
+        if p == "customers": return {"data": [{"id": "cus_1"}] if d["email"].lower() == "a@b.de" else []}
+        if p == "invoices": return {"data": [{"number": "ABCD1234-0001", "customer_email": "A@b.de", "subscription": "sub_1"}]}
+        if p == "invoices/search": return {"data": [{"number": "ABCD1234-0001", "customer_email": "A@b.de", "subscription": "sub_1"}]}
         if p == "billing_portal/sessions": return {"url": "https://billing.stripe.com/x"}
         raise billing.StripeError("x")
     monkeypatch.setattr(billing, "call", call)

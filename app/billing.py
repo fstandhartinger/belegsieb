@@ -106,10 +106,14 @@ async def licence(key):
 
 
 async def recover(email, number):
-    d = await call("GET", "invoices/search", {"query": f"number:'{number}'", "limit": 1})
-    if not d["data"]: return None
-    inv = d["data"][0]
-    if (inv.get("customer_email") or "").strip().lower() != email.strip().lower(): return None
+    """Both the e-mail and the invoice number must match. Lists are read directly; Stripe's search lags behind new purchases."""
+    email, inv = email.strip(), None
+    for e in dict.fromkeys((email, email.lower())):
+        for c in (await call("GET", "customers", {"email": e, "limit": 20}))["data"]:
+            inv = inv or next((i for i in (await call("GET", "invoices", {"customer": c["id"], "limit": 100}))["data"] if i.get("number") == number), None)
+        if inv: break
+    if not inv: inv = next(iter((await call("GET", "invoices/search", {"query": f"number:'{number}'", "limit": 1}))["data"]), None)
+    if not inv or (inv.get("customer_email") or "").strip().lower() != email.lower(): return None
     sub = inv.get("subscription") or ((inv.get("parent") or {}).get("subscription_details") or {}).get("subscription")
     return await asyncio.to_thread(_save, await call("GET", "subscriptions/" + sub)) if sub else None
 

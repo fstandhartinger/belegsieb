@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% set de = lang == 'de' %}{% block main %}<section><div class="wrap narrow">
 {% if L %}
 <h1>{{ ('Willkommen. Ihr Zugang ist aktiv.' if de else 'Welcome. Your access is active.') if welcome else ('Ihr Konto' if de else 'Your account') }}</h1>
-<p class="lead">{{ 'Plan' if de else 'Plan' }} {{ 'Starter' if L.plan == 'starter' else ('Kanzlei' if de else 'Bureau') }} · {{ L.used }} {{ 'von' if de else 'of' }} {{ L.limit }} {{ 'Prüfungen genutzt, neuer Zeitraum ab' if de else 'checks used, next period from' }} {{ end }}</p>
+<p class="lead">{{ 'Plan' if de else 'Plan' }} {{ 'Starter' if L.plan == 'starter' else ('Kanzlei' if de else 'Bureau') }} · {{ L.used|n(lang) }} {{ 'von' if de else 'of' }} {{ L.limit|n(lang) }} {{ 'Prüfungen genutzt, neuer Zeitraum ab' if de else 'checks used, next period from' }} {{ end }}</p>
 <p><a class="btn" href="{{ t.app }}">{{ 'Zum Arbeitsbereich' if de else 'Open the workspace' }}</a></p>
 <div class="card"><h2>{{ 'Ihr Zugangsschlüssel' if de else 'Your access key' }}</h2><p>{{ 'Damit melden Sie sich in einem anderen Browser an und nutzen die API. Bitte wie ein Passwort behandeln.' if de else 'Use it to sign in from another browser and for the API. Treat it like a password.' }}</p><div class="keybox"><input type="text" id="key" readonly value="{{ key }}" aria-label="{{ 'Zugangsschlüssel' if de else 'Access key' }}"><button class="btn ghost" type="button" data-copy="#key">{{ 'Kopieren' if de else 'Copy' }}</button></div>
 <p class="fine">{{ 'Schlüssel verloren? Mit Ihrer E-Mail-Adresse und einer Rechnungsnummer von Stripe melden Sie sich jederzeit wieder an.' if de else 'Lost the key? Your e-mail address and any Stripe invoice number get you back in at any time.' }}</p></div>

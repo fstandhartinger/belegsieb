@@ -34,6 +34,7 @@ app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 tpl.env.filters["faqld"] = lambda items: {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in items]}
+tpl.env.filters["n"] = lambda x, lang: f"{x:,}".replace(",", "." if lang == "de" else ",")
 tpl.env.trim_blocks = tpl.env.lstrip_blocks = True
 
 
@@ -230,7 +231,9 @@ async def api_check(req: Request):
         await asyncio.to_thread(undo); return err("timeout", lang, 504)
     except Exception as e:
         await asyncio.to_thread(undo); print(json.dumps({"event": "check_error", "type": type(e).__name__}), flush=True); return err("server", lang, 500)
-    if not r["model_ok"] and not sample: await asyncio.to_thread(undo)
+    if not r["model_ok"] and not sample:
+        await asyncio.to_thread(undo)
+        if L: L["used"] -= 1
     await ev("sample" if sample else "check", ("paid " if L else "free ") + r["kind"] + " " + r["verdict"], internal or bool(L and L["internal"]))
     r["sample"] = bool(sample)
     if sample: r["text"] = sample["text"]

@@ -25,7 +25,7 @@ document.querySelectorAll("[data-tool]").forEach(root => {
  const upsell = () => h("div", {class: "up"}, h("p", {}, t.up), h("a", {class: "btn", href: (lang === "de" ? "/de#preise" : "/#pricing")}, t.upb));
 
  const finding = f => h("li", {class: f.status}, h("i", {}), h("div", {}, h("b", {}, f.label), f.value ? h("span", {class: "val"}, f.value) : null, h("span", {}, f.message), f.action && f.status !== "ok" ? h("span", {class: "do"}, "→ " + f.action) : null,
-  h("span", {class: "meta"}, f.p !== null && f.p !== undefined ? [meter(conf(f)), t.sure + " " + Math.round(conf(f) * 100) + " %"] : t.rule, f.ref ? " · " + f.ref : "")));
+  h("span", {class: "meta"}, f.p !== null && f.p !== undefined ? [meter(conf(f)), t.sure + " " + Math.round(conf(f) * 100) + " %"] : f.source === "model" ? "" : t.rule, f.ref ? (f.source === "model" && (f.p === null || f.p === undefined) ? "" : " · ") + f.ref : "")));
  const conf = f => f.status === "ok" || f.key === "doc" || f.key === "vat_case" || f.key === "bank_change" ? f.p : f.status === "info" ? Math.max(f.p, 1 - f.p) : Math.max(f.p, 1 - f.p);
  const mailText = r => [t.hello, "", t.m1(r.fields.number), "", ...r.asks.map(a => "– " + a), "", t.m2, "", t.bye].join("\n");
 
