@@ -350,3 +350,22 @@ def test_cash_discount_product():
         for texts, right in ((PAYABLE, g - save), (SAVING, save)):
             missed += [(t, p, d) for t in texts for d in ("0.01", "-0.01", "5", "100", "-7.31") if right + Decimal(d) > 0 and not alarm(t, p, right + Decimal(d))]; false += [(t, p) for t in texts if alarm(t, p, right)]
     assert missed == [] and false == []
+
+BLOCKS = ['{p} % Skonto auf {b} EUR: Abzug {s} EUR','{p} % Skonto auf {b} EUR: Zahlbetrag {z} EUR','Abzug {s} EUR ({p} % Skonto auf {b} EUR)','Zahlbetrag {z} EUR ({p} % Skonto auf {b} EUR)','Skontobetrag {s} EUR ({p} % auf {b} EUR)','{s} EUR Skonto ({p} % von {b} EUR)',
+ 'Skontobasis {b} EUR|{p} % Skonto: Abzug {s} EUR','Skontofähiger Betrag {b} EUR|{p} % Skonto: Zahlbetrag {z} EUR','Skontobasis: {b} EUR|{p} % Skonto|Abzug {s} EUR','Skontobasis {b} EUR, {p} % Skonto, Abzug {s} EUR',
+ '{p} % Skonto auf {b} EUR|Abzug {s} EUR','{p} % Skonto auf {b} EUR|Bei Zahlung innerhalb von 10 Tagen|Abzug {s} EUR','{p} % Skonto auf {b} EUR|Zahlbar bis 05.12.2026|Abzug: {s} EUR','{p} % Skonto auf {b} EUR|Abzug {s} EUR|Zahlbetrag {z} EUR','Bei Zahlung bis 05.12.2026|{p} % Skonto auf {b} EUR = {s} EUR','{p} % Skonto auf {b} EUR: Abzug {s} EUR, Zahlbetrag {z} EUR','Skonto {p} % auf {b} EUR: {s} EUR']
+BLOCKS_TOTAL = ['{p} % Skonto|Bei Zahlung innerhalb von 10 Tagen|Abzug {s} EUR','{p} % Skonto|Bei Zahlung innerhalb von 10 Tagen|Zahlbetrag {z} EUR','{p} % Skonto bis 05.12.2026|Abzug {s} EUR','Zahlungsbedingungen:|10 Tage {p} % Skonto, 30 Tage netto|Skontobetrag {s} EUR','Abzug {s} EUR ({p} % Skonto)','{p} % Skonto|Abzug {s} EUR|Zahlbetrag {z} EUR']
+def test_cash_discount_blocks():
+    show = lambda x: f"{x:.2f}".replace(".", ","); g = Decimal("885.36"); missed, false = [], []
+    for p in ("1", "2,5", "3,00"):
+        for b in (g, Decimal("744.00")):
+            share = lambda v: (v * Decimal(p.replace(",", ".")) / 100).quantize(Decimal("0.01"), "ROUND_HALF_UP"); s = share(b); z = g - s
+            for t in BLOCKS + (BLOCKS_TOTAL if b == g else []):
+                alarm = lambda s, z: any(v in ("open", "diff", "skonto") for v in roles((), t.format(p=p, b=show(b), s=show(s), z=show(z)).split("|")).values())
+                if alarm(s, z): false.append(t)
+                wrong = [(s + d, z) for d in (Decimal("0.01"), Decimal(6)) if "{s}" in t] + [(s, z + d) for d in (Decimal("-0.01"), Decimal(6)) if "{z}" in t] + ([(share(g), z)] if b != g and "{s}" in t else []) + ([(s, b - s)] if b != g and "{z}" in t else [])
+                missed += [(t, w) for w in wrong if not alarm(*w)]
+    assert missed == [] and false == []
+
+def test_other_deduction_below_terms():
+    assert roles((), ["Zahlbar innerhalb 30 Tagen netto bis 04.07.2018, 3% Skonto innerhalb 10 Tagen bis 15.06.2018", "Zu- und Abschläge", "Abschlag Sondernachlass 10,00 19 % UST"]).get("skonto") is None
