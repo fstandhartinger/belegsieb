@@ -232,6 +232,7 @@ def test_old_address(c, monkeypatch):
     monkeypatch.setattr(main, "OLD", {"old.example"}); h = {"host": "old.example"}
     r = c.get("/de/app?x=1", headers=h, follow_redirects=False); assert r.status_code == 301 and r.headers["location"] == main.BASE + "/de/app?x=1"
     assert c.get("/healthz", headers=h).status_code == 200
+    r = c.get("/billing/done?session_id=cs_1&lang=en", headers=h, follow_redirects=False); assert r.status_code == 307 and r.headers["location"] == main.BASE + "/billing/done?session_id=cs_1&lang=en" and r.headers["cache-control"] == "no-store"
     assert c.post("/api/v1/check", json={"text": GOOD}, headers=h, follow_redirects=False).status_code == 401
     assert c.post("/api/check", json={"text": GOOD}, headers={**h, "origin": "https://old.example", **ip(31)}, follow_redirects=False).status_code == 200
     assert c.post("/api/check", json={"text": GOOD}, headers={**h, "origin": "https://evil.example", **ip(32)}).status_code == 403

@@ -81,8 +81,10 @@ def visitor(req):
 
 @app.middleware("http")
 async def guard(req: Request, call_next):
-    if OLD and req.headers.get("host") in OLD and req.method in ("GET", "HEAD") and not req.url.path.startswith(("/api/", "/billing/", "/static/", "/healthz")):
-        return RedirectResponse(BASE + req.url.path + ("?" + req.url.query if req.url.query else ""), 301)
+    if OLD and req.headers.get("host") in OLD and req.method in ("GET", "HEAD") and not req.url.path.startswith(("/api/", "/static/", "/healthz")):
+        # the return from the payment page moves too, so that the login cookie is set on the new address
+        back = req.url.path.startswith("/billing/")
+        return RedirectResponse(BASE + req.url.path + ("?" + req.url.query if req.url.query else ""), 307 if back else 301, headers={"Cache-Control": "no-store"} if back else None)
     n = req.headers.get("content-length")
     if req.method in ("POST", "PUT") and (not n or not n.isdigit() or int(n) > MAX_BODY):
         return JSONResponse({"error": {"code": "too_big", "message": "Max. 8 MB / 8 MB maximum."}}, 413)
