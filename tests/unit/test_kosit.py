@@ -106,8 +106,8 @@ MIXED = {"taxes": [{"base": Decimal("700"), "tax": Decimal("133")}, {"base": Dec
     ("gross", "open", (), ["Endpreis 833,00 EUR"], MIXED), ("gross", "same", (), ["Brutto 19 % 833,00 EUR", "Brutto 7 % 52,36 EUR"], MIXED),
     ("gross", "same", (), ["Zahlung 17.11.2026 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "open", (), ["Bitte überweisen Sie 200,00 EUR"], {"payable": Decimal("685.36")}),
     # critic r13: a wrong cash discount, totals next to odd words, net under a gross name on a discounted invoice
-    ("gross", "open", (), ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 880,00 EUR"], {}), ("gross", "open", (), ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Abzug 10,00 EUR"], {}),
-    ("gross", "open", (), ["Endpreis nach 2 % Skonto 800,00 EUR"], {}), ("gross", "open", (), ["Gesamt inkl. Kleinmaterial 744,00 EUR"], {}), ("gross", "open", (), ["Gesamt inkl. Mahngebühr 985,36 EUR"], {}), ("gross", "open", (), ["Zu überweisen inkl. Mahngebühr 985,36 EUR"], {}),
+    
+    ("gross", "open", (), ["Gesamt ohne Versandpauschale 985,36 EUR"], {}), ("gross", "open", (), ["Zu überweisen nach dem Abzug der Mahngebühr 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis inkl. 19 % MwSt 833,00 EUR"], MIXED), ("gross", "open", (), ["Gesamt inkl. Kleinmaterial 744,00 EUR"], {}), ("gross", "open", (), ["Gesamt inkl. Mahngebühr 985,36 EUR"], {}), ("gross", "open", (), ["Zu überweisen inkl. Mahngebühr 985,36 EUR"], {}),
     ("gross", "open", (), ["Gesamt nach Rabatt 744,00 EUR"], {"adj": Decimal("-56")}), ("gross", "same", (), ["Warenwert 800,00 EUR", "Zwischensumme nach Rabatt 744,00 EUR"], {"adj": Decimal("-56")}),
     ("gross", "same", (), ["2 % Skonto auf Warenwert 700,00 EUR = 14,00 EUR"], {}), ("gross", "same", (), ["Bei Zahlung nach dem 09.12.2026 Mahngebühr 5,00 EUR"], {}),
     # ordinary layouts must not raise an alarm
@@ -229,7 +229,7 @@ Bei Zahlungsverzug berechnen wir eine Pauschale von 40,00 EUR
 Alle Preise in EUR, zahlbar bis 09.12.2026
 Betrag dankend erhalten 885,36 EUR"""
 def test_wording_sweep():
-    alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff")]
+    alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff", "skonto")]
     assert [l for l in CONFLICT.splitlines() if not alarm(l)] == [] and [l for l in HARMLESS.splitlines() if alarm(l)] == []
 
 STRONG = "Endpreis|Endbetrag|Endsumme|Rechnungsbetrag|Rechnungssumme|Gesamtbetrag|Gesamtsumme|Zahlbetrag|Zu zahlen|Zu zahlender Betrag|Saldo|Bruttobetrag|Invoice total|Grand total|Amount due|Total due|Final price|Offener Betrag|Restbetrag".split("|")
@@ -237,7 +237,7 @@ WEAK = "Gesamt|Gesamtpreis|Total|Summe|Total amount".split("|")
 QUALIFIED = "nach Rabatt|nach Abzug der Anzahlung|nach Skonto|inkl. Versand|inklusive Versandkosten|einschließlich Fracht|abzüglich Gutschrift|ohne Rabatt|after discount|including shipping|zzgl. Versand".split("|")
 PAYMENT = "Zahlbar innerhalb von 14 Tagen:|Zahlbar bis 09.12.2026:|Bitte begleichen Sie|Bitte überweisen Sie|Bitte zahlen Sie bis 09.12.2026|Bitte entrichten Sie|Please remit|Please pay|Please transfer|Please settle|Payment:|Zahlung:|Zahlung in Höhe von|Wir buchen am 09.12.2026 ab, fällig:|Fälliger Betrag|Überweisungsbetrag|Lastschriftbetrag|Forderung|Restzahlung".split("|")
 def test_wording_product():
-    alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff")]; wrong = ("985,36", "744,00", "141,36", "0,00")
+    alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff", "skonto")]; wrong = ("985,36", "744,00", "141,36", "0,00")
     lines = [f"{s} {q} {v} EUR" for v in wrong for s in STRONG for q in [""] + QUALIFIED] + [f"{s} {q} {v} EUR" for v in wrong for s in WEAK for q in QUALIFIED] + [f"{s} {v} EUR" for v in wrong for s in PAYMENT] + [s + " 985,36 EUR" for s in WEAK]
     assert len(lines) > 1200 and [l for l in lines if not alarm(l)] == []
     fine = [f"{s} {q} 885,36 EUR" for s in STRONG + WEAK for q in ("", "inkl. Versand", "nach Rabatt", "inkl. 19 % MwSt", "inkl. USt")] + [s + " 885,36 EUR" for s in PAYMENT]
@@ -257,3 +257,76 @@ def test_number_and_iban_wording():
     iban = lambda l: roles((), [l])["iban"]
     assert [l for l in ("Bitte überweisen Sie auf ", "Neue Bankverbindung: ", "Zahlungen ab sofort nur noch auf ", "Abweichende Bankverbindung für diese Rechnung: ", "Factoring: schuldbefreiend nur an ", "Zahlung an ", "Remit to: ", "Our bank account has changed: ", "Rechnungsbetrag auf ") if iban(l + B2) not in ("diff", "open")] == []
     assert [l for l in ("Volksbank IBAN ", "Weitere Bankverbindung: ", "Alte IBAN (ungültig): ", "Vorherige IBAN ") if iban(l + B2) not in ("same", "seen")] == [] and iban("Bitte überweisen Sie auf " + B1) == "same"
+
+def test_cash_discount():
+    bad = lambda *l: "skonto" in roles((), l) or "open" in roles((), l).values() or "diff" in roles((), l).values()
+    wrong = ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag " + x + " EUR" for x in ("880,00", "870,00", "867,66", "867,64", "885,36", "17,71")] + ["2 % Skonto: Abzug " + x + " EUR" for x in ("10,00", "17,70", "17,72", "141,36", "744,00")]
+    wrong += ["Bei Zahlung binnen 10 Tagen 15 % Skonto: Zahlbetrag 870,00 EUR", "Endpreis nach 2 % Skonto 800,00 EUR", "3 % Skonto auf Warenwert 700,00 EUR = 14,00 EUR"]
+    assert [l for l in wrong if not bad(l)] == [] and bad("Versicherungssumme 44000,00 EUR", "Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 880,00 EUR") and bad("2 % Skonto bis 05.12.2026", "Zahlbetrag 870,00 EUR")
+    fine = ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 867,65 EUR", "2 % Skonto: Abzug 17,71 EUR", "15 % Skonto: Zahlbetrag 752,56 EUR", "2 % Skonto auf Warenwert 700,00 EUR = 14,00 EUR", "2 % Skonto auf 744,00 EUR: 14,88 EUR", "Skontofähiger Betrag 885,36 EUR", "Skontofähiger Betrag 700,00 EUR", "Skontobetrag 17,71 EUR", "3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 867,65 EUR", "Skonto 2,00 % 17,71 EUR", "Zahlbar bis 05.12.2026 mit 2% Skonto 867,65 EUR oder bis 25.12.2026 netto 885,36 EUR"]
+    assert [l for l in fine if bad(l)] == []
+
+def test_cash_discount_message(monkeypatch):
+    r = pdfrow(monkeypatch, more=["2 % Skonto: Abzug 10,00 EUR"]); assert r["status"] == "warn" and "29,51" in r["message"] and "Brutto" not in r["message"]
+
+MORE_CONFLICT = [
+    ('2% cash discount if paid within 10 days: 880.00 EUR',),
+    ('Skonto 2 % = 10,00 EUR',),
+    ('Skonto (2 %) 10,00 EUR',),
+    ('2 % Skonto (10,00 EUR)',),
+    ('abzgl. 2 % Skonto 10,00 EUR',),
+    ('Bei Zahlung bis 05.12.2026 2 % Skonto, Zahlbetrag 800,00 EUR',),
+    ('Zahlbetrag bei 2 % Skonto', '880,00 EUR'),
+    ('2 % Skonto', '10,00 EUR'),
+    ('Skontobetrag 2 %: 10,00 EUR',),
+    ('Zahlbetrag abzgl. 2 % Skonto: 880,00 EUR',),
+    ('Zahlbar in 10 Tagen mit 2 % Skonto = 880,00 EUR',),
+    ('Rechnungsbetrag 985,36 EUR abzgl. 2 % Skonto 867,65 EUR',),
+    ('Rechnungsbetrag 885,36 EUR abzgl. 2 % Skonto 880,00 EUR',),
+    ('Gesamt ohne Mahngebühr 985,36 EUR',),
+    ('Gesamtbetrag mit Pfand 985,36 EUR',),
+    ('Endsumme inkl. Verpackungspauschale 985,36 EUR',),
+    ('Total without shipping 985.36 EUR',),
+    ('Bitte zahlen Sie nach Abzug der Pauschale 985,36 EUR',),
+    ('Gesamtkosten 985,36 EUR',),
+    ('Rechnungswert 985,36 EUR',),
+    ('Bruttowert 985,36 EUR',),
+    ('Nettowert 844,00 EUR',),
+    ('Kosten gesamt 985,36 EUR',),
+    ('Abbuchungsbetrag 985,36 EUR',),
+    ('Der offene Rechnungsbetrag beläuft sich auf 985,36 EUR',),
+    ('Es verbleibt ein Restbetrag von 985,36 EUR',),
+    ('Sie zahlen 985,36 EUR',),
+    ('Ihr Preis 985,36 EUR',),
+    ('Auszahlungsbetrag 985,36 EUR',),
+    ('Guthaben 985,36 EUR',),
+]
+MORE_HARMLESS = [
+    ('2% cash discount if paid within 10 days: 867.65 EUR',),
+    ('Skonto 2 % = 17,71 EUR',),
+    ('Skonto (2 %) 17,71 EUR',),
+    ('2 % Skonto (17,71 EUR)',),
+    ('Rechnungsbetrag 885,36 EUR abzgl. 2 % Skonto 867,65 EUR',),
+    ('Zahlbetrag bei 2 % Skonto', '867,65 EUR'),
+    ('Bei Zahlung innerhalb von 10 Tagen 2 % Skonto 17,71 EUR',),
+    ('10 Tage 2 % Skonto, 30 Tage netto 885,36 EUR',),
+    ('Zahlbar innerhalb 30 Tagen netto 885,36 EUR',),
+    ('Payment within 30 days net 885.36 EUR',),
+    ('2 % Skonto bei Zahlung bis 05.12.2026',),
+    ('Bei Zahlungsverzug berechnen wir 5,00 EUR Mahngebühr',),
+    ('Mahnpauschale 40,00 EUR',),
+    ('Versicherungssumme 44.000,00 EUR',),
+    ('Höchstbetrag 5.000,00 EUR',),
+    ('Betrag in Worten: achthundertfünfundachtzig',),
+    ('Kleinbetragsgrenze 250,00 EUR',),
+    ('Preis je Stunde 248,00 EUR',),
+    ('Kreditlimit 5.000,00 EUR',),
+    ('Netto 744,00 USt 141,36 Brutto 885,36',),
+    ('Netto 744,00 EUR + 19 % MwSt. 141,36 EUR = 885,36 EUR',),
+    ('Zahlungseingang 0,00 EUR',),
+    ('Offener Restbetrag 885,36 EUR',),
+    ('Fälliger Betrag 885,36 EUR',),
+]
+def test_wording_more():
+    alarm = lambda l: any(v in ("open", "diff", "skonto") for v in roles((), l).values())
+    assert [l for l in MORE_CONFLICT if not alarm(l)] == [] and [l for l in MORE_HARMLESS if alarm(l)] == []
