@@ -374,3 +374,16 @@ def test_more_bases_and_deductions():
         r = hybrid.compare({"number": None, "net": Decimal("744"), "gross": Decimal("885.36"), "payable": Decimal("885.36"), "ibans": []}, fields.extract("x"), "\n".join(l))
         assert not {"open", "diff"} & {v[0] for v in r.values()} and next(x for x in l if re.search(r",\d\d", x)) in r["terms"][2], (l, r)
     assert "open" in roles((), ("2 % Skonto, Basis: 1000,00 EUR, Zahlbetrag 867,65 EUR",)).values() and "open" in roles((), (*T, "Zahlbetrag -177,07 EUR")).values()
+
+def test_names_behind_the_amount():
+    bad = lambda *l, **x: {"open", "diff"} & set(roles((), l, **x).values()); S = "2 % Skonto"; T = "2 % Skonto bei Zahlung innerhalb von 10 Tagen"
+    for t in ("{v} EUR Rechnungsbetrag", "{v} EUR zu zahlen", "{v} € zahlbar", "Bitte {v} EUR überweisen", "Bitte {v} EUR bis zum 31.01.2027 auf unser Konto überweisen", "Wir bitten Sie, den Betrag von {v} EUR zu begleichen", "Nach Abzug der Anzahlung sind {v} EUR zu zahlen", "Sie haben noch {v} EUR zu bezahlen",
+              "{v} EUR Gesamtbetrag", "{v} EUR (Zahlbetrag)", "{v} EUR offener Betrag", "{v} EUR fällig am 31.01.2027", "Es sind {v} EUR fällig", "EUR {v} due", "{v} EUR amount due", "EUR {v} to be paid by 31 January", "{v} EUR werden abgebucht", "Der Betrag {v} EUR wird abgebucht", "Nettobetrag {v} EUR zu zahlen", "{v} EUR zu zahlen, 2 % Skonto = 17,71 EUR", "{v} EUR Restbetrag", "{v} EUR bis 31.01.2027 ohne Abzug", "Wir berechnen Ihnen {v} EUR rein netto", "{v} EUR, 30 Tage netto", "{v} EUR, zahlbar bis 31.01.2027"):
+        for more in ((), (S,), (T,)):
+            for v in ("744,00", "885,35", "867,65"): assert bad(*more, t.format(v=v)), (t, v, more)
+            assert not bad(*more, t.format(v="885,36")), (t, more)
+    assert bad("Wir bitten Sie, 744,00 EUR bis zum 31.01.2027", "auf unser Konto zu überweisen")
+    for l in (("Nettobetrag 744,00 EUR Zahlbetrag 885,36 EUR",), ("Nettobetrag 744,00 EUR, zahlbar bis 31.01.2027",), ("MwSt. 141,36 EUR Zahlbar bis 31.01.2027",), ("744,00 EUR Nettobetrag",), ("744,00 EUR Netto 141,36 EUR MwSt. 885,36 EUR Rechnungsbetrag",), ("2 % Skonto = 17,71 EUR bei sofortiger Zahlung",), ("17,71 EUR Skonto, wenn Sie bis 10.01.2027 überweisen",),
+              ("2 % Skonto (17,71 EUR) vom Rechnungsbetrag",), ("2 % Skonto auf 885,36 EUR Rechnungsbetrag",), (S, "Berechnungsbasis netto", "1000,00 EUR"), (S, "Berechnungsbasis Rechnungsbetrag: 1000,00 EUR"), ("20 % Skonto", "Abzug bei Zahlung innerhalb von 10 Tagen: -177,07 EUR"), ("20 % Skonto", "Abzug bei Zahlung innerhalb von 10 Tagen: 177,07 EUR"), (S, "Abzug, wenn Sie bis 10.01.2027 zahlen: 17,71 EUR"), ("20 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "885,36 EUR Abzug")):
+        r = roles((), l); assert not {"open", "diff"} & set(r.values()), (l, r)
+    assert not {"open", "diff"} & set(roles((), ("Versand 244,00 EUR", "bitte überweisen Sie den Betrag innerhalb von 14 Tagen")).values())

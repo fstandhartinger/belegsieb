@@ -57,6 +57,14 @@ REDUCED = re.compile(r"\b(?:nach|abz\w*|after|less|minus)\b", re.I)
 BASIS = re.compile(r"[a-zäöüß]*basis\b|[a-zäöüß]*grundlage\b|skontofähig|skontierbar|skontierfähig|rabattfähig", re.I)
 BASE = re.compile(BASIS.pattern + r"|\b(?:auf|von|vom|aus|of|on)\b[^\d:=]*$", re.I)
 SAVING = re.compile(r"(?:abzug\w*|abzgl\.?|abzüglich|ersparnis|nachlass|minus|less|saving|deduction|skontobetrag|skontoabzug)\W*(?:EUR|€)?\W*$", re.I)
+# "Abzug bei Zahlung innerhalb von 10 Tagen: 17,71", "Abzug, wenn Sie bis 10.01. zahlen: 17,71"
+DEDUCT = re.compile(r"^\W*(?:EUR|€)?\W*(?:skonto)?-?(?:abzug|abzüglich|abzgl|ersparnis|nachlass|deduction|saving)", re.I)
+IFPAID = re.compile(r"\b(?:wenn|falls|sofern|if)\s+(?:sie|you)\b[^:]*?(?:zahlen|überweisen|begleichen|pay)\W*(?:EUR|€)?\W*$", re.I)
+# names after the amount: "744,00 EUR zu zahlen", "Bitte 744,00 EUR bis 31.12. überweisen", "885,36 EUR Rechnungsbetrag"
+ASKS = re.compile(r"\b(?:zu\s+(?:be|ein|ent)?(?:zahlen|gleichen|richten)|zu\s+(?:begleichen|entrichten|überweisen)|überweisen|bezahlen|begleichen|entrichten|anzuweisen|einzuzahlen|abgebucht|eingezogen|to\s+pay|to\s+be\s+paid)\b", re.I)
+DUEBY = re.compile(r"\b(?:zahlbar|fällig\w*|offen|due|payable|zahlen|outstanding)\b", re.I)
+NOCUT = re.compile(r"\brein netto|\btagen?\s+netto|\bohne\s+(?:jeden\s+)?abzug|\bnet\s+\d+\s+days|\bdays\s+net\b", re.I)
+AFTER = re.compile(r"\s*(?:EUR|€)?[\s(:=–-]*(?:(?:als|ist|sind|der|die|das|is|the|our|unser|ihr|offener|fälliger|neuer|aktueller)\s+)*(?:[a-zäöüß]*(?:rechnungs|zahl|zahlungs|end|gesamt|rest|brutto|überweisungs|forderungs|schluss|abbuchungs|lastschrift)-?(?:betrag|summe|wert|preis)|gesamt\b|brutto\b|betrag\b|saldo|restzahlung|forderung|total\b|grand total|(?:invoice|amount|balance)\s+(?:total|amount|due|payable))", re.I)
 # "2 % Skonto vom Rechnungsbetrag" asks for no payment
 OFBASE = re.compile(r"\b(?:auf|von|vom|aus|of|on)\s+(?:(?:d[a-z]{2}|the)\s+)?[a-zäöüß-]+", re.I)
 WHOLE = re.compile(PAYS + r"|endpreis|endbetrag|endsumme|saldo|rechnungsbetrag|rechnungssumme|zahlbetrag|zu zahlen|\bfinal|\bdue\b|payable", re.I)
@@ -80,10 +88,29 @@ def _rows(lines):
             label = l[pos:m.start()]; pos = m.end()
             if row and not re.search("[=:]", label) and not WORD.search(CUR.sub("", label)): label, row[-1][0] = row[-1][0], ""
             row.append([label, _signed(l, m), l[m.end():]])
+        # "744,00 EUR netto 141,36 EUR MwSt. 885,36 EUR Rechnungsbetrag": every name stands behind its amount
+        ends = [m.span() for m in AMOUNT.finditer(l)]; seg = [l[e[1]:n[0]] for e, n in zip(ends, ends[1:] + [(len(l), 0)])]
+        if len(row) == len(ends) > 1 and not WORD.search(CUR.sub("", l[:ends[0][0]])) and all(WORD.search(CUR.sub("", s)) for s in seg):
+            for r, s in zip(row, seg): r[0], r[2] = s, ""
         # "Rechnungsbetrag" on one line and its amount alone on the next; columns of names followed by columns of amounts stay unnamed
         if len(row) == 1 and i and not amt[i - 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", l) and not (i + 1 < len(lines) and amt[i + 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", lines[i + 1])): row[0][0] = lines[i - 1]
         out.append(row)
     return out
+
+
+def _behind(row, k, nxt):
+    """The name an amount carries behind it, if any. nxt: the next line when it goes on with the sentence."""
+    label, _, tail = row[k]; last = k + 1 == len(row); m = AMOUNT.search(tail)
+    seg = tail if last or not m else tail[:m.start()]; role = next((x.lastgroup for x in reversed(list(ROLE.finditer(INCL.sub(" ", label))))), None)
+    own = role in ("net", "gross", "due") or DUE.search(CONDITION.sub(" ", label)); first = re.split(r"[,;]\s|\.\s(?=[A-ZÄÖÜ])", seg)[0]
+    if not last and first == seg or DEDUCT.match(seg) or re.match(r"\W*(?:EUR|€)?\W*skonto", seg, re.I): return ""
+    if not own and last and (m := AFTER.match(seg)): return m.group()
+    whole = re.split(r"\.\s(?=[A-ZÄÖÜ])", seg)[0]; go = re.search(r"\b(?:bitten?|haben|sind|ist|wird|werden|please|kindly)\b", label + whole, re.I)
+    text = OFBASE.sub(" ", CONDITION.sub(" ", first if own or not last else whole + (" " + nxt if nxt and go else "")))
+    if own and role != "net": return ""
+    if role is None and last: first = whole       # nothing else names it, so the whole sentence does
+    if IFPAID.search(text): return ""
+    return " zu zahlen " if ASKS.search(text) or (role is None or role == "other" and SKONTO.search(label)) and DUEBY.search(OFBASE.sub(" ", CONDITION.sub(" ", first))) or role is None and not SKONTO.search(label) and NOCUT.search(first) else ""
 
 
 def _full(label, tail):
@@ -96,12 +123,15 @@ def _amounts(lines):
     """[(role, amount, names a rate, label, near a cash discount, line number)]"""
     out, terms = [], [i for i, l in enumerate(lines) if SKONTO.search(FULL.sub(" ", l))]
     for i, row in enumerate(_rows(lines)):
-        for label, v, tail in row:
+        for k, (label, v, tail) in enumerate(row):
             near = min((abs(i - t) for t in terms), default=9) < (7 if FINAL.search(label) else 4); full = _full(label, tail)
             if full:       # an earlier "2 % Skonto möglich," on the line does not count
                 near, label = 0, SKONTO.split(FULL.sub(" ", label))[-1]
                 if not SUM.search(label) and not FINAL.search(label): label = "zu zahlen"
-            elif re.match(r"\s*(?:EUR|€)?\s*\(?(?:skonto)?(?:abzug|ersparnis|nachlass|deduction|saving)", tail, re.I): label += " Abzug "       # "17,71 EUR Abzug"
+            elif DEDUCT.match(tail) and k + 1 == len(row): label += " Abzug "       # "17,71 EUR Abzug"
+            elif name := _behind(row, k, lines[i + 1] if i + 1 < len(lines) and re.match(r"\s*[a-zäöü]", lines[i + 1]) and not AMOUNT.search(lines[i + 1]) else ""):
+                label += name
+                if k + 1 < len(row): row[k + 1][0] = re.sub(r"^.*?(?:[,;]\s|$)", "", row[k + 1][0])       # it does not name the next one as well
             if TERM.search(label): label, near = "zu zahlen", near and "due"       # "30 Tage netto" asks for the full amount
             if DUE.search(CONDITION.sub(" ", label)): label = NETT.sub(" ", label)
             r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label, near, i))
@@ -164,7 +194,10 @@ def _iban(xi, vis, now):
 def _discount(v, label, near, line, totals):
     """An amount next to a cash discount. None = compared like any other, "quote" = a deduction or its base, shown but never calculated, "look" = something to pay that differs from the XML; whether it only counts with the discount is for a person to say."""
     w = abs(v)
-    if not near or near == "due" or not totals or w in totals: return None
+    if not near or near == "due" or not totals: return None
+    text = IFPAID.sub(" ", CONDITION.sub(" ", label)); deduct = not DUE.search(text) and (DEDUCT.match(label) or SAVING.search(label) and not TOTAL.search(label))
+    if deduct or BASIS.search(label) and not DUE.search(text) and not re.search(r"steuer|mwst|ust\b|\bvat\b|\btax", label, re.I): return "quote"
+    if w in totals: return None
     named = not WORD.search(CUR.sub("", line)) and (CONDITION.search(label) or TERMS.search(label)) or SKONTO.search(label + " " + line)      # an amount alone on its line belongs to the terms above it
     if not SKONTO.search(label) and (INVOICE.search(label) and not (REDUCED.search(label) and FINAL.search(label)) and not (named and BASE.search(label)) or FOREIGN.search(label)): return None
     text = OFBASE.sub(" ", CONDITION.sub(" ", ONBASE.sub(" ", label)))
