@@ -334,3 +334,16 @@ def test_discount_message(monkeypatch):
     x, (s, t) = note("#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#BASISBETRAG=1000.00#\n#SKONTO#TAGE=30#PROZENT=0.00#\n")
     assert (x, s) == ("ok", "info") and "2 % bei Zahlung innerhalb von 7 Tagen, 29,51 EUR von 1.475,60 EUR, zu zahlen 1.446,09 EUR" in t and "1 % bei Zahlung innerhalb von 14 Tagen, 10,00 EUR von 1.000,00 EUR, zu zahlen 1.465,60 EUR" in t and "30 Tagen" not in t and "Im PDF" not in t
     assert note()[1] is None
+
+def test_total_without_discount_is_a_total():
+    more = ["2 % Skonto bei Zahlung innerhalb von 10 Tagen"]; line = lambda t: roles(("Rechnungsbetrag 885,36 EUR", t), more)
+    for t in ("Rechnungsbetrag ohne Skonto {}", "Rechnungsbetrag vor Skonto {}", "Gesamtbetrag ohne Skonto: {}", "Rechnungsbetrag (ohne Skonto) {}", "Rechnungsbetrag vor Abzug von 2 % Skonto {}", "Rechnungsbetrag vor Skontoabzug {}", "Bruttobetrag ohne Abzug von Skonto {}", "Rechnungsbetrag {} ohne Skonto",
+              "Rechnungsbetrag {} (vor Skonto)", "Rechnungsbetrag (Skonto nicht abgezogen) {}", "Invoice total before cash discount {}", "Invoice total {} without early payment discount", "Endbetrag, Skonto noch nicht berücksichtigt {}"):
+        assert line(t.format("885,36 EUR"))["gross"] == "same", t
+        assert line(t.format("867,65 EUR"))["gross"] == "diff", t
+        assert line(t.format("885,35 EUR"))["gross"] in ("open", "diff"), t
+    for t in ("Zahlbetrag ohne Skonto {}", "Ohne Skonto: {}", "Zahlbetrag {} ohne Skonto", "2 % Skonto bis 05.12.2026|Zahlbar bis 25.12.2026 ohne Abzug {}", "2 % Skonto bis 05.12.2026|Zahlbetrag in voller Höhe {}", "2 % Skonto bis 05.12.2026: 867,65 EUR, ohne Skonto {}"):
+        assert not {"open", "diff"} & set(roles((), t.format("885,36 EUR").split("|")).values()), t
+        assert {"open", "diff"} & set(roles((), t.format("867,60 EUR").split("|") + more).values()), t
+    for t in ("Zahlbetrag bei Skonto 867,65 EUR", "Zahlbetrag nach Skonto 867,65 EUR", "Rechnungsbetrag abzgl. Skonto 867,65 EUR", "Rechnungsbetrag nach Abzug von Skonto 867,65 EUR"):
+        r = roles((), [t]); assert r["terms"] and not {"open", "diff"} & set(r.values()), t

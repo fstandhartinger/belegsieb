@@ -29,6 +29,8 @@ PART = re.compile(r"zuschl|abschl|abzug|abzgl|nachl|rabatt|anzahl|teilzahl|berei
 FOREIGN = re.compile(r"kleinbetrag|kleinunternehm|mindest|höchst|grenze|[ck]apital|menge|stunden|gewicht|weight|quantity|hours|haftung|versicherungssumme|zähler|verbrauch|verzug|mahn|pauschale|late payment", re.I)
 SUB = re.compile(r"zwischensumme|übertrag|subtotal|sub-total|carried", re.I)
 SKONTO = re.compile(r"skonto|cash discount|early payment", re.I)
+# "Rechnungsbetrag ohne Skonto", "vor Abzug von 2 % Skonto": the full amount, compared like any other total
+FULL = re.compile(r"[(\[]?\b(?:(?:ohne|vor|exkl\w*\.?|excl\w*\.?|without|before|nicht|kein\w*|no)\s+(?:(?:abzug|abzüge|berücksichtigung|deduct\w+)\s+)?(?:(?:von|vom|des|der|of|the|any)\s+)?(?:\d+(?:[.,]\d+)?\s*%\s*)?(?:skont\w*|cash discount|early payment\w*(?: discount)?)|skonto\w*\s+(?:noch\s+|ist\s+)*nicht\s+\w+)[)\]]?", re.I)
 UNIT = re.compile(r"\s*(?:%|kg\b|g\b|t\b|l\b|m[²³23]?\b|km\b|kwh\b|h\b|std\b|stk\b|st\b|pcs\b)", re.I)
 PAY = re.compile(r"abweichend|rechnungsbetrag|anweis|abgetreten|zahl(?:ung|en|bar)|überweis|ausschließlich|\bnur\b|\bneue?\b|geändert|\bpay|remit|transfer|\bonly\b|\bnew\b|changed", re.I)
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}")
@@ -43,7 +45,7 @@ NETT = re.compile(r"netto|\bnet\b|\b(?:ohne|exkl|excl|zzgl|zuzüglich|before|wit
 CONDITION = re.compile(r"\b(?:bei|nach|ab)\s+(?:zahlung|überweisung|fälligkeit)\b|\bpayment\b", re.I)
 TERM = re.compile(r"(?:\btagen?|\bdays|monat\w*|\d{4})\s+(?:rein\s+)?net(?:to)?\W*(?:EUR|€)?\W*$|\bnet(?:to)?\s+\d+\s+(?:tage|days)\W*(?:EUR|€)?\W*$", re.I)
 # amounts next to a cash discount: a reduced payment or a deduction, unless the line names the invoice total itself
-INVOICE = re.compile(r"rechnungs-?(?:betrag|summe|wert)|gesamt|brutto|netto|summe|endbetrag|\btotal|invoice|\b(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)\b", re.I)
+INVOICE = re.compile(r"rechnungs-?(?:betrag|summe|wert)|endpreis|saldo|forderung|gesamt|brutto|netto|summe|endbetrag|\btotal|invoice|\b(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)\b", re.I)
 REDUCED = re.compile(r"\b(?:nach|abz\w*|after|less|minus)\b", re.I)
 BASE = re.compile(r"skontobasis|skontofähig|skontierbar|bemessungsgrundlage|\b(?:auf|von|vom|aus|of|on)\b[^\d:=]*$", re.I)
 WHOLE = re.compile(PAYS + r"|endpreis|endbetrag|endsumme|saldo|rechnungsbetrag|rechnungssumme|zahlbetrag|zu zahlen|\bfinal|\bdue\b|payable", re.I)
@@ -58,7 +60,7 @@ def _signed(line, m):
 
 
 def _rows(lines):
-    """[line by line [label, amount]]: a run of amounts without words between them is one table row, its name belongs to the last one."""
+    """[line by line [label, amount, followed by "ohne Skonto"]]: a run of amounts without words between them is one table row, its name belongs to the last one."""
     out, amt = [], [bool(AMOUNT.search(l)) for l in lines]
     for i, l in enumerate(lines):
         row, pos = [], 0
@@ -66,7 +68,7 @@ def _rows(lines):
             if UNIT.match(l, m.end()) or re.fullmatch(r"[0-3]?\d\.[01]\d", m.group()) and l[m.end():m.end() + 1] == ".": continue      # a unit or a date like 05.12.
             label = l[pos:m.start()]; pos = m.end()
             if row and not re.search("[=:]", label) and not WORD.search(CUR.sub("", label)): label, row[-1][0] = row[-1][0], ""
-            row.append([label, _signed(l, m)])
+            row.append([label, _signed(l, m), bool(FULL.match(re.sub(r"^[\s,–-]*(?:EUR|€)?[\s,–-]*", "", l[m.end():])))])
         # "Rechnungsbetrag" on one line and its amount alone on the next; columns of names followed by columns of amounts stay unnamed
         if len(row) == 1 and i and not amt[i - 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", l) and not (i + 1 < len(lines) and amt[i + 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", lines[i + 1])): row[0][0] = lines[i - 1]
         out.append(row)
@@ -75,10 +77,12 @@ def _rows(lines):
 
 def _amounts(lines):
     """[(role, amount, names a rate, label, near a cash discount, line number)]"""
-    out, terms = [], [i for i, l in enumerate(lines) if SKONTO.search(l)]
+    out, terms = [], [i for i, l in enumerate(lines) if SKONTO.search(FULL.sub(" ", l))]
     for i, row in enumerate(_rows(lines)):
-        for label, v in row:
+        for label, v, full in row:
             near = min((abs(i - t) for t in terms), default=9) < (7 if FINAL.search(label) else 4)
+            if full or FULL.search(label): label, near = FULL.sub(" ", label), 0; label = label if WORD.search(CUR.sub("", label)) else "zu zahlen"
+            if re.search(r"ohne (?:jeden |jeglichen |weiteren )?abz[uü]g|without (?:any )?deduction|in voller höhe|\bin full\b|ungekürzt|voller? betrag", label, re.I): near = 0
             if TERM.search(label): label, near = "zu zahlen", near and "due"       # "30 Tage netto" asks for the full amount
             r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label, near, i))
     return out
@@ -173,7 +177,7 @@ def compare(xml, vis, text):
                          + ([gross - due] if None not in (gross, due) else []) + ([net - xml["adj"]] if net is not None and xml.get("adj") else []) if v is not None}
     final, rate = {abs(x) for x in (gross, due) if x is not None}, {abs(t["base"] + t["tax"]) for t in xml.get("taxes") or [] if t.get("base") is not None and t.get("tax") is not None}
     big = min([abs(x) for x in (net, gross, due) if x] or [Decimal(0)]) / 2
-    current = [l for l in lines if not OLD.search(l)]; extra, quote = [], {i for i, l in enumerate(current) if SKONTO.search(l)}
+    current = [l for l in lines if not OLD.search(l)]; extra, quote = [], {i for i, l in enumerate(current) if SKONTO.search(FULL.sub(" ", l))}
     for r in _amounts(current):
         role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label); final_name = FINAL.search(label) or QUAL.search(label) and not nett
         fits = _discount(w, label, r[4], current[r[5]], totals, net)
