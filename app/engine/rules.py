@@ -34,7 +34,7 @@ LAB = {"f_skip": ("Erfasste Werte", "Captured values"), "gap": ("Vollständigkei
        "tax_id": ("Steuernummer / USt-IdNr.", "VAT ID / tax number"), "number": ("Rechnungsnummer", "Invoice number"), "date": ("Rechnungsdatum", "Invoice date"), "service": ("Leistungsdatum / Zeitraum", "Date of supply / period"),
        "goods": ("Leistungsbeschreibung", "Description of goods / services"), "items": ("Positionen", "Line items"), "rate": ("Steuersatz", "VAT rate"), "vat": ("Umsatzsteuerbetrag", "VAT amount"), "gross": ("Netto + USt = Brutto", "Net + VAT = gross"),
        "vat_case": ("Steuerliche Behandlung", "VAT treatment"), "iban": ("IBAN", "IBAN"), "iban_known": ("IBAN gegen Stammdaten", "IBAN against master data"), "bank_change": ("Hinweis auf geänderte Bankdaten", "Notice of changed bank details"),
-       "due": ("Fälligkeit", "Due date"), "limit": ("Betragsgrenze", "Amount limit"), "format": ("E-Rechnungs-Format", "E-invoice format"), "xml": ("E-Rechnung: XML gegen PDF", "E-invoice: XML against PDF"), "own": ("Empfänger gegen Mandant", "Recipient against client"),
+       "due": ("Fälligkeit", "Due date"), "limit": ("Betragsgrenze", "Amount limit"), "format": ("E-Rechnungs-Format", "E-invoice format"), "xml": ("E-Rechnung: XML gegen PDF", "E-invoice: XML against PDF"), "skonto": ("Skonto im PDF", "Cash discount in the PDF"), "own": ("Empfänger gegen Mandant", "Recipient against client"),
        "f_supplier": ("Lieferant", "Supplier"), "f_vat_id": ("USt-IdNr.", "VAT ID"), "f_number": ("Rechnungsnummer", "Invoice number"), "f_date": ("Rechnungsdatum", "Invoice date"), "f_service_date": ("Leistungsdatum", "Date of supply"),
        "f_net": ("Netto", "Net"), "f_vat": ("USt-Betrag", "VAT amount"), "f_gross": ("Brutto", "Gross"), "f_iban": ("IBAN", "IBAN"), "f_due": ("Fälligkeit", "Due date"), "f_currency": ("Währung", "Currency")}
 REF = {"doc": ("§ 14 Abs. 1", "Art. 218"), "supplier": ("§ 14 Abs. 4 Nr. 1", "Art. 226 (5)"), "recipient": ("§ 14 Abs. 4 Nr. 1", "Art. 226 (5)"), "tax_id": ("§ 14 Abs. 4 Nr. 2", "Art. 226 (3)"), "date": ("§ 14 Abs. 4 Nr. 3", "Art. 226 (1)"),
@@ -224,12 +224,17 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
         part = lambda st: "; ".join(f"{lab[k]}: XML {show(k, a)} / PDF {show(k, b)}" for k, (t, a, b) in res.items() if t == st)
         same, seen = (", ".join(lab[k] for k, (t, _, _) in res.items() if t == st) for st in ("same", "seen"))
         ask = ("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match")
+        pct = lambda p: f"{(p * 100).normalize():f}".replace(".", "," if lang == "de" else ".")
+        if "terms" in res:       # never silent about how a cash discount was read
+            done, left = [t for t in res["terms"][2] if t[1] is not None], [m(t[0]) for t in res["terms"][2] if t[1] is None]
+            R.add("skonto", "info", None, " ".join(filter(None, (done and "Gerechnet mit " + "; ".join(f"{pct(p)} % auf {m(b)}: {m(w)} passt" for w, p, b in done) + ".", left and f"Ohne erkannten Satz, daher nicht nachgerechnet: {', '.join(left)}.", not done and not left and "Das PDF nennt ein Skonto. Ein Betrag dazu wurde nicht nachgerechnet.", "Bitte kurz mit den Zahlungsbedingungen im PDF vergleichen."))),
+                  " ".join(filter(None, (done and "Calculated with " + "; ".join(f"{pct(p)}% of {m(b)}: {m(w)} fits" for w, p, b in done) + ".", left and f"No rate recognised, so not recalculated: {', '.join(left)}.", not done and not left and "The PDF mentions a cash discount. No amount for it was recalculated.", "Please compare briefly with the payment terms in the PDF."))))
         if part("diff"): R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + part("diff"), "The XML and the visible PDF contradict each other. " + part("diff"), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=ask)
         elif "skonto" in res and not part("open"):
             w, p, b, save, pay = res["skonto"][2]; act = ("Skontobetrag vor der Zahlung klären.", "Clarify the discount before you pay.")
             if p is None: R.add("xml", "warn", None, f"Eine Skontoangabe im PDF ließ sich nicht sicher nachrechnen: {m(w)}.", f"A cash discount in the PDF could not be recalculated with certainty: {m(w)}.", act=("Satz, Grundbetrag und Betrag vor der Zahlung selbst vergleichen.", "Compare rate, base and amount yourself before you pay."))
             else:
-                rate = f"{(p * 100).normalize():f}"; rate = rate.replace(".", ",") if lang == "de" else rate
+                rate = pct(p)
                 R.add("xml", "warn", None, f"Das Skonto im PDF passt nicht: Dort steht {m(w)}. {rate} % von {m(b)} sind {m(save)}, zu zahlen wären {m(pay)}.", f"The cash discount in the PDF does not fit: it says {m(w)}. {rate}% of {m(b)} is {m(save)}, leaving {m(pay)} to pay.", act=act)
         elif part("open"): R.add("xml", "warn", None, "Die Übereinstimmung von XML und PDF ist nicht gesichert. " + part("open"), "A match between XML and PDF is not established. " + part("open"), act=("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
         elif same or seen:

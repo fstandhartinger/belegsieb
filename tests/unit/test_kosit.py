@@ -381,3 +381,39 @@ def test_cash_discount_lines_in_any_order(monkeypatch):
     assert missed == [] and false == []
     r = pdfrow(monkeypatch, more=["2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "- 10,00 EUR"]); assert r["status"] == "warn" and "nicht sicher nachrechnen" in r["message"] and "Brutto" not in r["message"]
     assert "skonto" not in roles((), ["2 % Skonto innerhalb von 10 Tagen", "Zusätzlicher Kulanznachlass", "Abzug 10,00 EUR"])
+
+def test_cash_discount_offers(monkeypatch):
+    bad = lambda *l: any(v in ("open", "diff", "skonto") for v in roles((), l).values()); missed, false = [], []
+    A, B = ("2 % Skonto auf 885,36 EUR", "17,71", "14,88"), ("2 % Skonto, Skontobasis 744,00 EUR", "14,88", "17,71")
+    C3, D3 = ("3 % Skonto auf 885,36 EUR", "26,56", "22,32"), ("3 % Skonto, Skontobasis 744,00 EUR", "22,32", "26,56")
+    for first in (A, B):
+        for second in (C3, D3):
+            for link in ("Alternativ: ", "Alternativ ", "oder ", ""):
+                for join in ((lambda h, x: [h, f"Abzug {x} EUR"]), (lambda h, x: [h + f": Abzug {x} EUR"])):
+                    for k, (x, y) in enumerate(((1, 1), (2, 1), (1, 2))):
+                        l = join(first[0], first[x]) + join(link + second[0], second[y])
+                        if k == 0 and bad(*l): false.append(l)
+                        if k and not bad(*l): missed.append(l)
+    for name in ("Skontobasis", "Skontofähiger Betrag", "Bemessungsgrundlage", "Skontobasis:"):
+        for value in ("744,00 EUR", "EUR 744,00", "744,00"):
+            for rest in (("2 % Skonto", "Abzug {} EUR"), ("2 % Skonto: Abzug {} EUR",), ("Skonto 2 %", "Skontobetrag {} EUR")):
+                l = [name, value] + list(rest)
+                if bad(*[x.format("14,88") for x in l]): false.append(l)
+                if not bad(*[x.format("17,71") for x in l]): missed.append(l)
+    for name in ("Abzugsbetrag", "Abzug", "Skontobetrag", "Skonto", "Ersparnis"):
+        for terms in ("2 % Skonto bei Zahlung innerhalb von 10 Tagen", "Bei Zahlung innerhalb von 10 Tagen 2 % Skonto") + (("2 % bei Zahlung innerhalb von 10 Tagen",) if "Skonto" in name else ()):
+            if bad(f"{name} 17,71 EUR", terms): false.append((name, terms))
+            if not bad(f"{name} 10,00 EUR", terms): missed.append((name, terms))
+    for t in ("Skonto 2 % vom Nettobetrag: Abzug {} EUR", "2 % Skonto vom Nettobetrag, Abzug {} EUR", "Skonto 2 % auf den Nettobetrag: Ersparnis {} EUR"):
+        if bad(t.format("14,88")): false.append(t)
+        if not bad(t.format("17,71")): missed.append(t)
+    assert missed == [] and false == []
+    assert not bad("Treuerabatt", "Abzug 10,00 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen") and not bad("Skonto 2 % vom Rechnungsbetrag: Abzug 17,71 EUR")
+
+def test_cash_discount_is_never_silent(monkeypatch):
+    def note(*more):
+        with monkeypatch.context() as m:
+            m.setattr(E, "TEXT", E.TEXT + list(more)); r = rows(None, E.pdf(E.cii()), "a.pdf")[1].get("skonto"); return r and (r["status"], r["message"])
+    s, m = note("2 % Skonto", "Abzug 29,51 EUR"); assert s == "info" and "2 % auf 1.475,60 EUR: 29,51 EUR passt" in m
+    assert "nicht nachgerechnet: 20,00 EUR" in note("Skontobetrag 20,00 EUR")[1] and "Ein Betrag dazu wurde nicht" in note("2 % Skonto innerhalb von 10 Tagen")[1]
+    assert note() is None
