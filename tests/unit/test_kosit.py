@@ -356,3 +356,8 @@ def test_full_payment_words_around_the_amount():
         for x in ("867,65 EUR", "885,35 EUR", "985,36 EUR"): assert bad(t.format(x)), (t, x)
     for t in ("Zahlbetrag 867,65 EUR", "Bei Zahlung bis 05.12.2026: 867,65 EUR, 30 Tage netto", "2 % Skonto bis 05.12.2026: 867,65 EUR, danach ohne Abzug", "Zahlbetrag 867,65 EUR mit 2 % Skonto, nach 30 Tagen ohne Abzug", "Bis 05.12.2026 mit 2 % Skonto 867,65 EUR, bis 25.12.2026 ohne Abzug 885,36 EUR", "Abzug 17,71 EUR|30 Tage ohne Abzug"):
         assert not bad(t), t
+
+def test_reduced_payment_without_the_full_amount():
+    only = lambda t, *more: roles(("Rechnungsbetrag 885,36 EUR", t), more)
+    assert only("Zahlbetrag 867,65 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen")["payable"] == "open" and "open" not in roles((), ["Zahlbetrag 867,65 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen"]).values()
+    assert "open" not in only("Bei Zahlung innerhalb von 7 Tagen mit 2 % Skonto: Zahlbetrag 867,65 EUR").values()

@@ -192,11 +192,13 @@ def compare(xml, vis, text):
     final, rate = {abs(x) for x in (gross, due) if x is not None}, {abs(t["base"] + t["tax"]) for t in xml.get("taxes") or [] if t.get("base") is not None and t.get("tax") is not None}
     big = min([abs(x) for x in (net, gross, due) if x] or [Decimal(0)]) / 2
     current = [l for l in lines if not OLD.search(l)]; extra, quote = [], {i for i, l in enumerate(current) if SKONTO.search(FULL.sub(" ", l))}
-    for r in _amounts(current):
+    amounts = _amounts(current); printed_total = any(abs(r[1]) in totals for r in amounts)
+    for r in amounts:
         role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label); final_name = FINAL.search(label) or QUAL.search(label) and not nett
         fits = _discount(w, label, r[4], current[r[5]], totals, net)
         if fits is not None:
             quote.add(r[5])
+            if fits and FINAL.search(label) and not SKONTO.search(current[r[5]]) and not printed_total: fits = False      # the full amount is nowhere in the PDF, only this one
             if not fits and (w not in explained or SKONTO.search(current[r[5]])): res["payable" if due is not None else "gross"] = ("open", v)
             continue
         if PRICE.search(label) and not re.search(r"gesamt|end|total", label, re.I) or SUB.search(label) and (not final_name or w in explained): continue
