@@ -30,7 +30,8 @@ FOREIGN = re.compile(r"kleinbetrag|kleinunternehm|mindest|höchst|grenze|[ck]api
 SUB = re.compile(r"zwischensumme|übertrag|subtotal|sub-total|carried", re.I)
 SKONTO = re.compile(r"skonto|cash discount|early payment", re.I)
 # "Rechnungsbetrag ohne Skonto", "vor Abzug von 2 % Skonto": the full amount, compared like any other total
-FULL = re.compile(r"[(\[]?\b(?:(?:ohne|vor|exkl\w*\.?|excl\w*\.?|without|before|nicht|kein\w*|no)\s+(?:(?:abzug|abzüge|berücksichtigung|deduct\w+)\s+)?(?:(?:von|vom|des|der|of|the|any)\s+)?(?:\d+(?:[.,]\d+)?\s*%\s*)?(?:skont\w*|cash discount|early payment\w*(?: discount)?)|skonto\w*\s+(?:noch\s+|ist\s+)*nicht\s+\w+)[)\]]?", re.I)
+FULL = re.compile(r"[(\[]?\b(?:(?:ohne|vor|exkl\w*\.?|excl\w*\.?|without|before|nicht|kein\w*|no)\s+(?:(?:abzug|abzüge|berücksichtigung|deduct\w+)\s+)?(?:(?:von|vom|des|der|of|the|any)\s+)?(?:\d+(?:[.,]\d+)?\s*%\s*)?(?:skont\w*|cash discount|early payment\w*(?: discount)?)|skonto\w*\s+(?:noch\s+|ist\s+)*nicht\s+\w+|ohne\s+(?:(?:jeden|jeglichen|weiteren|weitere)\s+)?abz[uü]ge?s?\b|abzugsfrei|without\s+(?:any\s+)?deductions?|in\s+voller\s+höhe|in\s+full\b|\bfull(?:y)? (?:amount|payable)|ungekürzt|voller? betrag|vollständig)[)\]]?", re.I)
+NETTERM = re.compile(r"(?:\b(?:tagen?|days)|\d{4})\s+(?:rein\s+)?net(?:to)?\b|\bnet(?:to)?\s+\d+\s+(?:tage|days)|\brein netto|netto kasse", re.I)
 UNIT = re.compile(r"\s*(?:%|kg\b|g\b|t\b|l\b|m[²³23]?\b|km\b|kwh\b|h\b|std\b|stk\b|st\b|pcs\b)", re.I)
 PAY = re.compile(r"abweichend|rechnungsbetrag|anweis|abgetreten|zahl(?:ung|en|bar)|überweis|ausschließlich|\bnur\b|\bneue?\b|geändert|\bpay|remit|transfer|\bonly\b|\bnew\b|changed", re.I)
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}")
@@ -60,7 +61,7 @@ def _signed(line, m):
 
 
 def _rows(lines):
-    """[line by line [label, amount, followed by "ohne Skonto"]]: a run of amounts without words between them is one table row, its name belongs to the last one."""
+    """[line by line [label, amount, text after it]]: a run of amounts without words between them is one table row, its name belongs to the last one."""
     out, amt = [], [bool(AMOUNT.search(l)) for l in lines]
     for i, l in enumerate(lines):
         row, pos = [], 0
@@ -68,21 +69,34 @@ def _rows(lines):
             if UNIT.match(l, m.end()) or re.fullmatch(r"[0-3]?\d\.[01]\d", m.group()) and l[m.end():m.end() + 1] == ".": continue      # a unit or a date like 05.12.
             label = l[pos:m.start()]; pos = m.end()
             if row and not re.search("[=:]", label) and not WORD.search(CUR.sub("", label)): label, row[-1][0] = row[-1][0], ""
-            row.append([label, _signed(l, m), bool(FULL.match(re.sub(r"^[\s,–-]*(?:EUR|€)?[\s,–-]*", "", l[m.end():])))])
+            row.append([label, _signed(l, m), l[m.end():]])
         # "Rechnungsbetrag" on one line and its amount alone on the next; columns of names followed by columns of amounts stay unnamed
         if len(row) == 1 and i and not amt[i - 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", l) and not (i + 1 < len(lines) and amt[i + 1] and not re.search(r"[A-Za-zÄÖÜäöü]{4}", lines[i + 1])): row[0][0] = lines[i - 1]
         out.append(row)
     return out
 
 
+def _full(lines, i, label, tail, last):
+    """Is this amount named as the full one, "ohne Skonto", "ohne Abzug"? True = in its own words, "due" = by the terms next to it, so only a reason to look."""
+    skonto = lambda t: SKONTO.search(FULL.sub(" ", t))
+    if FULL.search(label): return not skonto(label) or None
+    lead = re.sub(r"^[\s,–-]*(?:EUR|€)?[\s,–-]*", "", tail)
+    if FULL.match(lead): return True
+    if skonto(label) or "%" in label or CONDITION.search(label): return None
+    m = last and (FULL.search(tail) or NETTERM.search(tail))
+    if m and not SKONTO.search(tail[:m.start()]): return "due" if NETTERM.search(m.group()) else True
+    near = [t for t in (lines[i - 1] if i else "", lines[i + 1] if i + 1 < len(lines) else "") if FULL.search(t) and not skonto(t) and not AMOUNT.search(t)]
+    return "due" if near and not SKONTO.search(lines[i]) else None
+
+
 def _amounts(lines):
     """[(role, amount, names a rate, label, near a cash discount, line number)]"""
     out, terms = [], [i for i, l in enumerate(lines) if SKONTO.search(FULL.sub(" ", l))]
     for i, row in enumerate(_rows(lines)):
-        for label, v, full in row:
-            near = min((abs(i - t) for t in terms), default=9) < (7 if FINAL.search(label) else 4)
-            if full or FULL.search(label): label, near = FULL.sub(" ", label), 0; label = label if WORD.search(CUR.sub("", label)) else "zu zahlen"
-            if re.search(r"ohne (?:jeden |jeglichen |weiteren )?abz[uü]g|without (?:any )?deduction|in voller höhe|\bin full\b|ungekürzt|voller? betrag", label, re.I): near = 0
+        for n, (label, v, tail) in enumerate(row):
+            near = min((abs(i - t) for t in terms), default=9) < (7 if FINAL.search(label) else 4); full = _full(lines, i, label, tail, n + 1 == len(row))
+            if full: near = near and full == "due" and FINAL.search(label) and "due"; label = FULL.sub(" ", label)
+            if full and not WORD.search(CUR.sub("", label)): label = "zu zahlen"
             if TERM.search(label): label, near = "zu zahlen", near and "due"       # "30 Tage netto" asks for the full amount
             r = list(ROLE.finditer(INCL.sub(" ", TAXNOTE.sub(" ", label)))); out.append(("other" if PRICE.search(label) else r[-1].lastgroup if r else "", v, "%" in label, label, near, i))
     return out

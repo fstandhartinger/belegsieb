@@ -347,3 +347,12 @@ def test_total_without_discount_is_a_total():
         assert {"open", "diff"} & set(roles((), t.format("867,60 EUR").split("|") + more).values()), t
     for t in ("Zahlbetrag bei Skonto 867,65 EUR", "Zahlbetrag nach Skonto 867,65 EUR", "Rechnungsbetrag abzgl. Skonto 867,65 EUR", "Rechnungsbetrag nach Abzug von Skonto 867,65 EUR"):
         r = roles((), [t]); assert r["terms"] and not {"open", "diff"} & set(r.values()), t
+
+def test_full_payment_words_around_the_amount():
+    after = ["2 % Skonto bei Zahlung innerhalb von 10 Tagen"]; bad = lambda t, more=after: bool({"open", "diff"} & set(roles((), t.split("|") + more).values()))
+    for t in ("Zahlbetrag {} ohne Abzug", "Zahlbetrag {} in voller Höhe", "Zahlbetrag {}, zahlbar bis 25.12.2026 ohne Abzug", "Zahlbetrag {} (ohne jeden Abzug)", "Zahlbetrag {}, 30 Tage netto", "Zahlbetrag {}|Zahlbar bis 25.12.2026 ohne Abzug", "Zahlbar innerhalb von 30 Tagen ohne Abzug|Zahlbetrag {}",
+              "Amount due {} without deduction", "Amount payable {} in full", "Zu zahlen {} abzugsfrei", "Zahlbetrag ohne Abzug {}", "Zahlbetrag {} rein netto", "Bitte überweisen Sie {} ohne Abzüge", "Zahlbetrag {} (ohne Skontoabzug)"):
+        assert not bad(t.format("885,36 EUR")), t
+        for x in ("867,65 EUR", "885,35 EUR", "985,36 EUR"): assert bad(t.format(x)), (t, x)
+    for t in ("Zahlbetrag 867,65 EUR", "Bei Zahlung bis 05.12.2026: 867,65 EUR, 30 Tage netto", "2 % Skonto bis 05.12.2026: 867,65 EUR, danach ohne Abzug", "Zahlbetrag 867,65 EUR mit 2 % Skonto, nach 30 Tagen ohne Abzug", "Bis 05.12.2026 mit 2 % Skonto 867,65 EUR, bis 25.12.2026 ohne Abzug 885,36 EUR", "Abzug 17,71 EUR|30 Tage ohne Abzug"):
+        assert not bad(t), t
