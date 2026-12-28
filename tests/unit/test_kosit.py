@@ -75,6 +75,7 @@ def roles(swap=(), more=(), **xml):
     t = [l.replace(a, b) for l in BASE for a, b in [swap or ("~", "~")]] + list(more); x = {"number": "2026-1190", "type": "380", "net": Decimal("744"), "vat": Decimal("141.36"), "gross": Decimal("885.36"), "payable": Decimal("885.36"), "adj": Decimal(0), "ibans": [B1.replace(" ", "")], **xml}
     return {k: v[0] for k, v in hybrid.compare(x, fields.extract("\n".join(t)), "\n".join(t)).items()}
 
+MIXED = {"taxes": [{"base": Decimal("700"), "tax": Decimal("133")}, {"base": Decimal("44"), "tax": Decimal("8.36")}]}
 @pytest.mark.parametrize("key,want,swap,more,xml", [
     # critic r7: a value in another role is no evidence
     ("gross", "diff", ("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag 985,36 EUR; Anzahlung 885,36 EUR; zu zahlen 100,00 EUR"), [], {}),
@@ -99,6 +100,10 @@ def roles(swap=(), more=(), **xml):
     ("gross", "open", (), ["Vorheriger Rechnungsbetrag 885,36 EUR aktueller Gesamtbetrag 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis nach Rabatt 985,36 EUR"], {}), ("gross", "open", (), ["Saldo nach Anzahlung 985,36 EUR"], {}),
     ("gross", "open", (), ["Endpreis 744,00 EUR"], {}), ("gross", "open", (), ["Endpreis 0,00 EUR"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 (vorherige Rechnungsnummer 2026-1190)"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 ersetzt 2026-1190"], {}),
     ("iban", "diff", (), ["Neue IBAN " + B2 + " (vorherige IBAN " + B1 + ")"], {}), ("gross", "same", (), ["Saldo nach Anzahlung 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "same", (), ["Summe 744,00", "Rabatt gesamt 30,00", "Skontobetrag 26,56"], {}),
+    # critic r11: resulting totals next to discount words, one VAT rate as final price
+    ("gross", "open", (), ["Endpreis nach Skonto 985,36 EUR"], {}), ("gross", "open", (), ["Zahlbetrag nach Abzug der Anzahlung 985,36 EUR"], {}), ("gross", "open", (), ["Bitte überweisen Sie ohne Abzug 985,36 EUR"], {}),
+    ("gross", "open", (), ["Endpreis inkl. Versandgebühr 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 400,00 EUR"], {}),
+    ("gross", "open", (), ["Endpreis 833,00 EUR"], MIXED), ("gross", "same", (), ["Brutto 19 % 833,00 EUR", "Brutto 7 % 52,36 EUR"], MIXED),
     # ordinary layouts must not raise an alarm
     ("gross", "same", (), ["Gesamtgewicht 12,50 kg", "Bruttopreis: 14,00", "19 % MwSt auf Versand 1,00", "Zwischensumme 700,00 EUR", "Zahlen Sie bis 05.12.2026 abzgl. 3 % Skonto 858,80 EUR", "Vorheriger Gesamtbetrag 100,00 EUR"], {}),
     ("net", "same", ("Nettobetrag", "Nettobetrag (abzgl. 3 % Skonto 721,68)\nNettobetrag"), [], {}),
@@ -143,7 +148,28 @@ Summe netto 844,00 EUR
 Net total 844.00 EUR
 Zwischensumme netto 844,00 EUR
 Warenwert netto 844,00 EUR
-Honorar gesamt 985,36 EUR"""
+Honorar gesamt 985,36 EUR
+Endpreis abzüglich Skonto 985,36 EUR
+Gesamtbetrag nach Rabatt 985,36 EUR
+Gesamtpreis inkl. Versand 985,36 EUR
+Zu zahlen nach Skontoabzug 700,00 EUR
+Endpreis nach Skonto 50,00 EUR
+Restzahlung 985,36 EUR
+Rechnungsbetrag abzüglich Anzahlung 985,36 EUR
+Zahlbetrag nach Gutschrift 985,36 EUR
+Gesamtsumme zzgl. Versandkosten 985,36 EUR
+Total after discount 985.36 EUR
+Amount due after deposit 985.36 EUR
+Please pay 985.36 EUR
+Final price 985.36 EUR
+Invoice amount 985.36 EUR
+Bitte zahlen Sie 985,36 EUR
+Bitte begleichen Sie den Betrag von 985,36 EUR
+Zahlbetrag 744,00 EUR
+Zahlbetrag 141,36 EUR
+Rechnungsbetrag 0,00 EUR
+Zahlung von 985,36 EUR erbeten
+Endbetrag nach Nachlass und Skonto 985,36 EUR"""
 HARMLESS = """Zahlbar bis 09.12.2026 ohne Abzug
 Bei Zahlung bis 02.12.2026 gewähren wir 2 % Skonto: 867,65 EUR
 Skontobetrag 17,71 EUR
@@ -179,7 +205,22 @@ Anzahlung 0,00 EUR
 Skonto 0,00 EUR
 Rabatt 0,00 EUR
 Umsatzsteuer 7 % 0,00 EUR
-Summe Versand 0,00 EUR"""
+Summe Versand 0,00 EUR
+Bei Überweisung bis 05.12.2026 mit 3 % Skonto: 858,80 EUR
+Abzgl. 3 % Skonto 26,56 EUR = 858,80 EUR
+Zahlbetrag nach Skonto 858,80 EUR
+Zwischensumme Seite 1 500,00 EUR
+Übertrag von Seite 1 500,00 EUR
+Preis pro Einheit 248,00 EUR
+Frachtkosten 0,00 EUR
+Gesamt USt 19 % 141,36 EUR
+Summe USt 141,36 EUR
+Summe Umsatzsteuer 141,36 EUR
+Rechnungsbetrag in Worten: achthundertfünfundachtzig 885,36 EUR
+Haftungsbeschränkt, Stammkapital 50.000,00 EUR
+Bei Zahlungsverzug berechnen wir eine Pauschale von 40,00 EUR
+Alle Preise in EUR, zahlbar bis 09.12.2026
+Betrag dankend erhalten 885,36 EUR"""
 def test_wording_sweep():
     alarm = lambda l: [k for k, v in roles((), [l]).items() if v in ("open", "diff")]
     assert [l for l in CONFLICT.splitlines() if not alarm(l)] == [] and [l for l in HARMLESS.splitlines() if alarm(l)] == []
