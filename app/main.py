@@ -52,9 +52,9 @@ async def reconcile():
 
 
 async def expire():
-    """Delete the daily address hashes of earlier days: at start and then every hour, independent of traffic."""
+    """Delete the counters of all earlier days: at start and then every hour. Oldest possible entry: 25 hours."""
     while True:
-        try: await asyncio.to_thread(store.purge_rate, datetime.fromtimestamp(time.time() - 86400, timezone.utc).strftime("%Y-%m-%d"))
+        try: await asyncio.to_thread(store.purge_rate, datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%d"))
         except Exception as e: print(json.dumps({"event": "expire_error", "type": type(e).__name__}), flush=True)
         await asyncio.sleep(3600)
 
@@ -164,7 +164,7 @@ async def run_check(body, lang, files=None):
         if t.lstrip()[:1] == "{":
             try: j = json.loads(t)
             except ValueError: raise docs.DocError("json")
-            if isinstance(j, dict) and (j.get("text") or j.get("source_text") or j.get("ocr_text")): t = str(j.get("text") or j.get("source_text") or j.get("ocr_text")); ext = ext or j.get("captured") or j.get("fields") or {k: v for k, v in j.items() if k not in ("text", "source_text", "ocr_text")}
+            if isinstance(j, dict) and (j.get("text") or j.get("source_text") or j.get("ocr_text")): t = str(j.get("text") or j.get("source_text") or j.get("ocr_text")); ext = ext or j.get("captured") or j.get("fields") or {k: v for k, v in j.items() if engine.captured({k: v})}
         data = t.encode()
     if data.lstrip()[:1] == b"{" and files is not None or name.lower().endswith(".json"):
         try: j = json.loads(data)

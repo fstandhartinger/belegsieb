@@ -19,6 +19,17 @@ def captured(obj):
     return out[:9]
 
 
+def not_compared(obj, ext):
+    """Names of captured values that were given but are not compared with the document."""
+    used, out = {k for k, _ in ext}, []
+    for k, v in (obj or {}).items():
+        if v in (None, "", []): continue
+        key = LOOK.get(re.sub(r"[^a-zäöü0-9]", "", str(k).lower()))
+        if key in used and not isinstance(v, (dict, list)): used.discard(key)
+        else: out.append(str(k)[:40])
+    return out[:12]
+
+
 def _merge_xml(x, vis):
     f = fields.extract(docs.xml_as_text(x))
     dd = lambda s: date.fromisoformat(s) if s else None
@@ -49,8 +60,11 @@ async def check(text="", xml=None, kind="text", ocr=False, lang="de", profile=No
     else: f, body = fields.extract(text), text
     labels = {k: rules.LAB["f_" + k][1] + " / " + rules.LAB["f_" + k][0] for k, _ in ext}
     unsure = [] if xml else [k for k, miss in (("number", not f["number"]), ("tax_id", not f["tax_no"] and not any(not c for _, _, c in f["vat_ids"])), ("date", not f["date"] and not f["bad_date"])) if miss]
-    sem = await semantic.judge(body, [(labels[k], v) for k, v in ext], unsure) if use_model else {}
-    rep = rules.evaluate(f, sem, lang, profile, xml, ext, body, ocr=ocr, gap=gap)
+    ask33 = not xml and f["gross"] is not None and abs(f["gross"]) <= 250 and not f["no_33"]
+    sem = await semantic.judge(body, [(labels[k], v) for k, v in ext], unsure + ["distance"] * ask33) if use_model else {}
+    if sem.pop("_partial", None): gap = gap or "long"
+    if sem.pop("_failed", None): gap = "model"
+    rep = rules.evaluate(f, sem, lang, profile, xml, ext, body, ocr=ocr, gap=gap, skipped=not_compared(extracted, ext))
     vat = sum((t["tax"] for t in f["taxes"]), Decimal(0)) if f["taxes"] else f["vat_total"]
     s = lambda v: None if v is None else str(v)
     names = [l.strip() for l in text.splitlines() if l.strip()]

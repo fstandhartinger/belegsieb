@@ -21,6 +21,7 @@ NOUL = {
                        "The named account holder is clearly somebody other than the issuer", "No account holder is named, or it is the issuer itself"),
     "number": ("Does this document show an invoice number (Rechnungsnummer, Belegnummer) of its own?", "An invoice or document number is printed, with or without a label such as 'Rechnung', 'Invoice', 'Beleg' or 'Re.-Nr.'", "No invoice number is shown; only customer, order or phone numbers"),
     "tax_id": ("Does the ISSUER of this invoice state a VAT identification number or a tax number of its own?", "A VAT ID, UID, USt-IdNr., VAT registration number or Steuernummer of the issuer is printed", "No such number is printed, or it belongs only to the customer"),
+    "distance": ("Does the invoice say that this is an intra-Community distance sale, meaning goods sent to a customer in another EU country (Fernverkauf, § 3c UStG, One-Stop-Shop, OSS)?", "The text names a distance sale, § 3c UStG or the One-Stop-Shop scheme", "The text says nothing about a distance sale to another EU country"),
     "date": ("Is the date on which this invoice was issued stated?", "An invoice date is printed, with a label or next to the place or the invoice number", "No invoice date is stated; only due dates, order dates or delivery dates"),
 }
 CHOICE = {
@@ -72,19 +73,37 @@ async def ask(text, questions):
     return None
 
 
-def clip(text, limit=24000):
-    return text if len(text) <= limit else text[:16000] + "\n[...]\n" + text[-8000:]
+HEAD, TAIL, PART, PARTS = 16000, 8000, 21000, 5  # one request holds 24,000 characters
+
+
+def clip(text, limit=HEAD + TAIL):
+    return text if len(text) <= limit else text[:HEAD] + "\n[...]\n" + text[-TAIL:]
+
+
+def middle(text):
+    """Parts of a long document that clip() leaves out, each with the letterhead. -> (parts, complete)"""
+    if len(text) <= HEAD + TAIL: return [], True
+    a, end, out = HEAD - 400, len(text) - TAIL + 400, []
+    while a < end and len(out) < PARTS: out.append(text[:1500] + "\n[...]\n" + text[a:min(a + PART, end)]); a += PART - 400
+    return out, a + 400 >= end
 
 
 async def judge(text, extracted=(), unsure=()):
     """unsure: details the rules could not find; the model confirms before anything is called missing."""
+    parts, whole = middle(text)
     text = clip(text)
     groups = [*GROUPS[:2], (*GROUPS[2], *unsure[:1])] + ([tuple(unsure[1:])] if unsure[1:] else [])
     jobs = [ask(text, {q: question(q) for q in g}) for g in groups]
     ex = list(extracted)
     jobs += [ask(text, {f"f{i + j}": field_question(*ex[i + j]) for j in range(len(ex[i:i + 3]))}) for i in range(0, len(ex), 3)]
+    n, more = len(jobs), ("bank_change", "holder_differs", "service_date", "goods", "supplier_id", "recipient_id", *unsure)
+    jobs += [ask(p, {q: question(q) for q in more[i:i + 3]}) for p in parts for i in range(0, len(more), 3)]
     res, out = await asyncio.gather(*jobs), {}
-    for r in res:
+    if not whole or any(r is None for r in res[n:]): out["_partial"] = True
+    if any(r is None for r in res[:n]) and any(res): out["_failed"] = True
+    for r in res[n:]:  # all of these ask whether something is stated: one part that states it is enough
+        for k, a in (r or {}).items(): out[k] = {"p": max(a["noul"], out.get(k, {}).get("p", 0))}
+    for r in res[:n]:
         for k, a in (r or {}).items():
-            out[k] = {"p": a["noul"]} if a["type"] == "noul" else {"choice": a["choice"], "p": a["probabilities"].get(a["choice"], a["confidence"])}
+            out[k] = {"p": max(a["noul"], out.get(k, {}).get("p", 0))} if a["type"] == "noul" else {"choice": a["choice"], "p": a["probabilities"].get(a["choice"], a["confidence"])}
     return out

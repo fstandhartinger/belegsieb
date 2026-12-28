@@ -29,7 +29,7 @@ def fd(d, lang): return d.strftime("%d.%m.%Y") if lang == "de" else f"{d.day} {d
 def norm(s): return re.sub(r"[^a-z0-9]", "", (s or "").lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss"))
 
 
-LAB = {"gap": ("Vollständigkeit", "Completeness"), "doc": ("Belegart", "Document type"), "supplier": ("Lieferant: Name und Anschrift", "Supplier name and address"), "recipient": ("Rechnungsempfänger: Name und Anschrift", "Recipient name and address"),
+LAB = {"f_skip": ("Erfasste Werte", "Captured values"), "gap": ("Vollständigkeit", "Completeness"), "doc": ("Belegart", "Document type"), "supplier": ("Lieferant: Name und Anschrift", "Supplier name and address"), "recipient": ("Rechnungsempfänger: Name und Anschrift", "Recipient name and address"),
        "tax_id": ("Steuernummer / USt-IdNr.", "VAT ID / tax number"), "number": ("Rechnungsnummer", "Invoice number"), "date": ("Rechnungsdatum", "Invoice date"), "service": ("Leistungsdatum / Zeitraum", "Date of supply / period"),
        "goods": ("Leistungsbeschreibung", "Description of goods / services"), "items": ("Positionen", "Line items"), "rate": ("Steuersatz", "VAT rate"), "vat": ("Umsatzsteuerbetrag", "VAT amount"), "gross": ("Netto + USt = Brutto", "Net + VAT = gross"),
        "vat_case": ("Steuerliche Behandlung", "VAT treatment"), "iban": ("IBAN", "IBAN"), "iban_known": ("IBAN gegen Stammdaten", "IBAN against master data"), "bank_change": ("Hinweis auf geänderte Bankdaten", "Notice of changed bank details"),
@@ -54,7 +54,7 @@ class Report:
                           "action": act[self.i] if act else None, "ask": sup[self.i] if sup else None})
 
 
-def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=None, today=None, ocr=False, gap=None):
+def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=None, today=None, ocr=False, gap=None, skipped=()):
     profile, today, i = profile or {}, today or date.today(), 0 if lang == "de" else 1
     own_ids = [v for v, _, c in f["vat_ids"] if not c]
     lands = {v[:2] for v in own_ids} or ({"DE"} if f["tax_no"] else {x[:2] for x in f["ibans"]})
@@ -66,7 +66,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     case = vc.get("choice") if (vc.get("p") or 0) >= .5 else None
     kein = regime == "DE" and (f.get("says_19") or case == "small_business") and not f["taxes"]  # § 34a UStDV: own, shorter list
     # § 33 UStDV does not apply to reverse charge, intra-Community supplies and distance sales
-    small = regime == "DE" and f["gross"] is not None and abs(f["gross"]) <= 250 and not f.get("says_13b") and case not in ("reverse_charge", "intra_eu_or_export")
+    small = regime == "DE" and f["gross"] is not None and abs(f["gross"]) <= 250 and not f.get("no_33") and not (P("distance") or 0) >= .5 and case not in ("reverse_charge", "intra_eu_or_export")
     KU = ("Bei Rechnungen von Kleinunternehmern nicht vorgeschrieben (§ 34a UStDV).", "Not required on invoices of small businesses (§ 34a UStDV).")
     offline = not any(k in sem for k in ("supplier_id", "service_date", "doc_type"))
 
@@ -192,12 +192,14 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     for s in (profile.get("suppliers") or [])[:2000]:
         if s.get("iban") and s.get("name") and len(norm(s["name"])) >= 3 and (norm(s["name"]) in head or sup_name and norm(s["name"]) in norm(sup_name)): known = s; break
     want = re.sub(r"\s", "", (known or {}).get("iban") or profile.get("known_iban") or "").upper()
+    if want and not ib: R.add("iban_known", "info", pretty(want), "Nicht verglichen: Auf dem Beleg wurde keine IBAN gelesen.", "Not compared: no IBAN was read on the document.")
     if want and ib:
         if want in ib: R.add("iban_known", "ok", pretty(want), "Entspricht der hinterlegten Bankverbindung.", "Matches the stored bank details.")
         else: R.add("iban_known", "fail", pretty(ib[0]), f"Weicht von der hinterlegten IBAN {pretty(want)} ab.", f"Differs from the stored IBAN {pretty(want)}.", act=("Zahlung stoppen. Änderung telefonisch über eine bekannte Nummer bestätigen lassen.", "Stop the payment. Have the change confirmed by phone via a number you already know."), sup=("eine Bestätigung Ihrer Bankverbindung", "confirmation of your bank details"))
     pb, ph = P("bank_change"), P("holder_differs")
     if pb is not None and pb >= HI: R.add("bank_change", "fail", None, "Der Text kündigt eine neue oder geänderte Bankverbindung an. Das ist ein typisches Muster bei Rechnungsbetrug.", "The text announces new or changed bank details. This is a typical invoice-fraud pattern.", "model", pb, ("Zahlung stoppen und telefonisch über eine bekannte Nummer rückfragen, nicht über Kontaktdaten auf der Rechnung.", "Stop the payment and call back on a number you already know, not one from the invoice."))
     elif ph is not None and ph >= HI and ib: R.add("bank_change", "warn", None, "Der Kontoinhaber scheint nicht der Rechnungssteller zu sein (Factoring oder Betrug?).", "The account holder does not seem to be the issuer (factoring or fraud?).", "model", ph, ("Zahlungsempfänger bestätigen lassen.", "Have the payee confirmed."))
+    elif pb is not None and pb >= .5: R.add("bank_change", "warn", None, "Möglicher Hinweis auf eine geänderte Bankverbindung.", "Possible notice of changed bank details.", "model", pb, ("Rechnungstext ansehen und die Bankdaten mit den Stammdaten vergleichen.", "Read the invoice text and compare the bank details with your records."))
     elif pb is not None: R.add("bank_change", "ok", None, "Kein Hinweis auf geänderte Bankdaten.", "No notice of changed bank details.", "model", 1 - pb)
     if f["due"] and f["date"]:
         if f["due"] < f["date"]: R.add("due", "warn", fd(f["due"], lang), "Fälligkeit liegt vor dem Rechnungsdatum.", "The due date is before the invoice date.", act=("Datum klären.", "Clarify the date."))
@@ -222,8 +224,10 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
         else: R.add("xml", "ok", xml["format"], "Beträge, Nummer und IBAN stimmen in XML und PDF überein.", "Amounts, number and IBAN match in XML and PDF.")
     # ---- second check of values captured by another tool
     if extracted: _captured(R, f, sem, extracted, lang, i)
+    if skipped: R.add("f_skip", "info" if extracted else "warn", ", ".join(skipped), "Diese erfassten Werte wurden nicht mit der Rechnung verglichen.", "These captured values were not compared with the invoice.", act=("Feldnamen wie number, date, net, vat, gross, iban oder due verwenden.", "Use field names such as number, date, net, vat, gross, iban or due."))
     if d and d["choice"] not in ("invoice", "credit_note") and d["p"] >= .6: R.rows = [r for r in R.rows if r["key"] in ("doc", "iban", "iban_known", "bank_change", "own", "limit") or r["status"] in ("ok", "info") or r["key"].startswith("f_")]
-    if gap: R.add("gap", "warn", None, "Nicht alle Seiten konnten gelesen werden. Das Ergebnis gilt nur für den gelesenen Teil.", "Not every page could be read. The result only covers the part that was read.", act=("Nur die Rechnungsseiten hochladen oder den Rest von Hand prüfen.", "Upload the invoice pages only or check the rest by hand."))
+    if gap == "model": R.add("gap", "warn", None, "Ein Teil der KI-Prüfung war gerade nicht erreichbar.", "Part of the AI check was not reachable just now.", act=("Bitte noch einmal prüfen.", "Please check again."))
+    elif gap: R.add("gap", "warn", None, "Der Beleg konnte nicht vollständig geprüft werden. Das Ergebnis gilt nur für den gelesenen Teil.", "The document could not be checked completely. The result only covers the part that was read.", act=("Nur die Rechnungsseiten hochladen oder den Rest von Hand prüfen.", "Upload the invoice pages only or check the rest by hand."))
     if ocr:  # a misread digit must not look like a mistake of the supplier
         for r in R.rows:
             if r["status"] in ("fail", "warn") and r["source"] == "rule":
@@ -234,7 +238,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     order = {"fail": 0, "warn": 1, "ok": 2, "info": 3}
     R.rows.sort(key=lambda r: order[r["status"]])
     asks = [r["ask"] for r in R.rows if r["ask"] and r["status"] in ("fail", "warn")]
-    return {"verdict": verdict, "fails": fails, "warns": warns, "findings": R.rows, "asks": asks, "model_ok": not offline, "regime": regime}
+    return {"verdict": verdict, "fails": fails, "warns": warns, "findings": R.rows, "asks": asks, "model_ok": not offline and gap != "model", "regime": regime}
 
 
 def _captured(R, f, sem, extracted, lang, i):

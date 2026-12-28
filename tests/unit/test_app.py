@@ -126,7 +126,7 @@ def test_subtotal_mismatch():
 def regimes(monkeypatch, text, case, **nouls):
     import asyncio
     from app.engine import check
-    async def ask(t, q): return {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else case, "confidence": .99, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": nouls.get(k, .02 if k in ("bank_change", "holder_differs") else .98)} for k in q}
+    async def ask(t, q): return {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else case, "confidence": .99, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": nouls.get(k, .02 if k in ("bank_change", "holder_differs", "distance") else .98)} for k in q}
     monkeypatch.setattr(semantic, "ask", ask); return {x["key"]: x["status"] for x in asyncio.run(check.check(text, lang="de"))["findings"]}
 def test_regimes(monkeypatch):
     ku = "Anna Kern, Ring 1, 10115 Berlin\nSteuernummer 12/345/67890\nHuber GmbH, Dorfstr. 2, 94032 Passau\nRechnung\nRechnungsdatum: 12.11.2026\nLogo-Entwurf, 3 Varianten     800,00 EUR\nGesamtbetrag     800,00 EUR\nGemäß § 19 UStG wird keine Umsatzsteuer berechnet.\n"
@@ -158,3 +158,47 @@ def test_locked_and_long_pdf(c):
 def test_csv_empty(): assert "'" not in exports.review_csv([{"name": "a.pdf", "verdict": "clean", "fields": {}}], "de").decode()
 def test_app_cta(c):
     assert 'href="/de#pruefen"' in c.get("/de/app").text and 'href="/#check"' in c.get("/app").text
+
+DIST = LINES.format(x="{x}", n="100,00", t="19,00", g="119,00").replace("4      100,00     400,00", "1      100,00     100,00")
+def test_no_small_invoice_relief(monkeypatch):
+    for x in ("Innergemeinschaftlicher Fernverkauf nach § 3c UStG", "Besteuerung über das One-Stop-Shop-Verfahren", "Steuerfreie innergemeinschaftliche Lieferung"):
+        k = regimes(monkeypatch, DIST.format(x=x), "taxed", recipient_id=.02, distance=.02); assert k["recipient"] == "fail", (x, k)
+    k = regimes(monkeypatch, DIST.format(x="Versand nach Österreich"), "taxed", recipient_id=.02, distance=.9); assert k["recipient"] == "fail", k
+    k = regimes(monkeypatch, DIST.format(x=""), "taxed", recipient_id=.02, distance=.02); assert k["recipient"] == "info", k
+
+def test_long_document_is_read_completely(monkeypatch):
+    import asyncio
+    from app.engine import check
+    note = "Achtung: Unsere Bankverbindung hat sich geändert."
+    filler = "Position mit ausführlicher Beschreibung der Arbeiten im Objekt\n"
+    fail = []
+    async def ask(t, q):
+        assert len(t) <= 24100
+        if fail and note in t: return None
+        return {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else "taxed", "confidence": .99, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": (.98 if note in t else .02) if k == "bank_change" else .02 if k in ("holder_differs", "distance") else .98} for k in q}
+    monkeypatch.setattr(semantic, "ask", ask)
+    run = lambda text: asyncio.run(check.check(text, lang="de"))
+    for before, after in ((300, 500), (420, 200), (700, 700), (1200, 300)):
+        assert "bank_change" in [x["key"] for x in run(GOOD + filler * before + note + "\n" + filler * after)["findings"] if x["status"] == "fail"], before
+    r = run(GOOD + filler * 700); assert not [x for x in r["findings"] if x["key"] == "gap"], r["findings"]
+    r = run(GOOD + filler * 2600); assert [x for x in r["findings"] if x["key"] == "gap"] and r["verdict"] != "clean"
+    fail.append(1); r = run(GOOD + filler * 300 + note + "\n" + filler * 500); assert [x for x in r["findings"] if x["key"] == "gap"] and r["verdict"] != "clean"
+
+def test_part_of_model_unreachable(monkeypatch):
+    import asyncio
+    from app.engine import check
+    async def ask(t, q): return None if "bank_change" in q else {k: {"type": "choice", "choice": "invoice" if k == "doc_type" else "taxed", "confidence": .99, "probabilities": {}} if k in semantic.CHOICE else {"type": "noul", "noul": .98} for k in q}
+    monkeypatch.setattr(semantic, "ask", ask); r = asyncio.run(check.check(GOOD, lang="de")); assert r["verdict"] == "review" and not r["model_ok"]
+
+def test_captured_with_file(c):
+    f = lambda cap, n: {x["key"]: x["status"] for x in c.post("/api/check?lang=en", files={"file": ("a.txt", GOOD.encode())}, data={"captured": cap}, headers=ip(n)).json()["findings"]}
+    assert f('{"gross": "999.00"}', 21)["f_gross"] == "fail"
+    assert f('{"foo": "1"}', 22)["f_skip"] == "warn"
+    assert f('{"number": "X", "foo": "1"}', 23)["f_skip"] == "info"
+    assert c.post("/api/check", files={"file": ("a.txt", GOOD.encode())}, data={"captured": "{gross"}, headers=ip(24)).json()["error"]["code"] == "json"
+
+def test_counters_kept_less_than_two_days(c):
+    from datetime import datetime, timedelta, timezone
+    y = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d"); store.bump("f:yesterday", y, 5)
+    with TestClient(main.app, headers=UA): time.sleep(.3)
+    assert not store.run("SELECT 1 FROM rate WHERE day=%s", y, one=True)

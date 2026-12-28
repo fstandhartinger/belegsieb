@@ -175,6 +175,8 @@ def extract(text):
     f["items"] = line_items(lines)
     f["says_19"] = bool(re.search(r"§\s*19\b[^\n]{0,60}(?:ustg|umsatzsteuergesetz)|kleinunternehmer(?:regelung|in)?\b", T, re.I))
     f["says_13b"] = bool(re.search(r"steuerschuldnerschaft des leistungsempf|§\s*13\s?b\b[^\n]{0,40}ustg|reverse[- ]charge", T, re.I))
+    # § 33 UStDV sentence 3: no short invoice for §§ 3c (distance sales), 6a (intra-Community supplies) and 13b
+    f["no_33"] = f["says_13b"] or bool(re.search(r"§§?\s*(?:3\s?c|6\s?a)\b|fernverk(?:auf|äufe)|versandhandel[^\n]{0,40}(?:eu|gemeinschaft)|innergemeinschaftliche[rn]? (?:lieferung|warenlieferung)|distance[- ]sale|intra[- ]community|one[- ]stop[- ]shop|\boss[- ](?:verfahren|scheme|registrier|regelung)", T, re.I))
     return f
 
 
