@@ -51,7 +51,7 @@ def test_samples(c, lang):
 
 def test_limit_and_refund(c):
     for i in range(5): assert c.post("/api/check", json={"text": GOOD}, headers=ip(1)).json()["quota"]["used"] == i + 1
-    r = c.post("/api/check", json={"text": GOOD}, headers=ip(1)); assert r.status_code == 429 and "29" in r.json()["error"]["message"]
+    r = c.post("/api/check", json={"text": GOOD}, headers={**ip(1), "x-bs-internal": "1"}); assert r.status_code == 429 and "29" in r.json()["error"]["message"]
     for _ in range(7): assert c.post("/api/check", json={"text": "kurz"}, headers=ip(2)).json()["error"]["code"] == "short"
     assert c.post("/api/check", json={"text": GOOD}, headers=ip(2)).json()["quota"]["used"] == 1
     assert c.post("/api/check", json={"text": GOOD}, headers={"x-forwarded-for": "9.9.9.9, 198.51.100.1"}).status_code == 429  # spoofed first hop
@@ -101,5 +101,8 @@ def test_csv_injection():
 def test_nothing_stored(c):
     c.post("/api/check", json={"text": GOOD}, headers=ip(9))
     dump = " ".join(str(store.run(f"SELECT * FROM {t}", all=True)) for t in ("licence", "usage_count", "rate", "funnel", "seen")); assert "198.51" not in dump and fields.extract(GOOD)["number"] not in dump
+
+def test_test_header(c):
+    for i in range(7): assert c.post("/api/check", json={"text": GOOD}, headers={**ip(5), "x-bs-test": main.TEST}).status_code == 200
 
 def test_stats_private(c): assert c.get("/stats").status_code == 404 and c.get("/stats", headers={"authorization": "Bearer stat"}).status_code == 200

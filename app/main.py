@@ -49,7 +49,9 @@ async def reconcile():
 
 
 def day(): return datetime.now(timezone.utc).strftime("%Y-%m-%d")
-def is_internal(req): return req.cookies.get("bs_internal") == "1" or req.headers.get("x-bs-internal") == "1"
+def is_internal(req): return is_test(req) or req.cookies.get("bs_internal") == "1" or req.headers.get("x-bs-internal") == "1"
+TEST = hmac.new(SECRET.encode(), b"test-limits", hashlib.sha256).hexdigest()[:32]
+def is_test(req): return hmac.compare_digest(req.headers.get("x-bs-test", "").encode(), TEST.encode())
 async def ev(name, detail="", internal=False):
     try: await asyncio.to_thread(store.event, day(), name, detail, internal)
     except Exception: pass
@@ -198,7 +200,7 @@ async def api_check(req: Request):
     if sample:
         body, data = {"text": sample["text"], "filename": sample["name"], "profile": sample.get("profile"), "captured": sample.get("captured")}, None
         v = visitor(req)
-        if await asyncio.to_thread(store.bump, "s:" + v, d, 1000 if internal else SAMPLE_PER_DAY) is None: return err("sample_limit", lang, 429)
+        if await asyncio.to_thread(store.bump, "s:" + v, d, 1000 if is_test(req) else SAMPLE_PER_DAY) is None: return err("sample_limit", lang, 429)
     elif L:
         n = await asyncio.to_thread(store.use, L["sub"], L["start"], L["limit"])
         if n is None: return err("quota", lang, 429)
@@ -206,7 +208,7 @@ async def api_check(req: Request):
     else:
         if body.get("profile") and not {k for k, x in clean_profile(body["profile"]).items() if x} <= {"known_iban"}: body["profile"] = {"known_iban": clean_profile(body["profile"])["known_iban"]}
         v = visitor(req)
-        if await asyncio.to_thread(store.bump, "f:" + v, d, 1000 if internal else FREE_PER_DAY) is None:
+        if await asyncio.to_thread(store.bump, "f:" + v, d, 1000 if is_test(req) else FREE_PER_DAY) is None:
             await ev("limit", "", internal); return err("free_limit", lang, 429)
         if await asyncio.to_thread(store.bump, "global", d, FREE_GLOBAL) is None: await asyncio.to_thread(store.unbump, "f:" + v, d); return err("busy", lang, 503)
         undo = lambda: store.unbump("f:" + v, d)
@@ -324,7 +326,7 @@ async def healthz():
 
 @app.get("/stats")
 async def stats(req: Request):
-    if not STATS or not hmac.compare_digest(req.headers.get("authorization", ""), "Bearer " + STATS): return PlainTextResponse("not found", 404)
+    if not STATS or not hmac.compare_digest(req.headers.get("authorization", "").encode(), ("Bearer " + STATS).encode()): return PlainTextResponse("not found", 404)
     rows = await asyncio.to_thread(store.run, "SELECT day,event,detail,internal,n FROM funnel ORDER BY day,event,detail", all=True)
     return {"rows": [dict(zip(("day", "event", "detail", "internal", "n"), r)) for r in rows]}
 
