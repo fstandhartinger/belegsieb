@@ -5,7 +5,7 @@
   -d '{
     "text": "INVOICE\nInvoice no: NW-20418 ...",
     "captured": {"number": "NW-20418", "date": "2026-11-14", "gross": "1504.00"},
-    "profile": {"recipient": "Huber Joinery Ltd", "known_iban": "NL91ABNA0417164300", "max_amount": 5000}
+    "profile": {"recipient": "Huber Joinery B.V.", "known_iban": "NL91ABNA0417164300", "max_amount": 5000}
   }'</pre>
 <h2>{{ 'Datei prüfen' if de else 'Check a file' }}</h2><pre class="code">curl {{ base }}/api/v1/check?lang={{ lang }} \
   -H "Authorization: Bearer $BELEGSIEB_KEY" \
