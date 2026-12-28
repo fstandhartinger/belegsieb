@@ -20,7 +20,7 @@ NOUL = {
     "holder_differs": ("Is a bank account holder named that is a different person or company than the issuer of the invoice?",
                        "The named account holder is clearly somebody other than the issuer", "No account holder is named, or it is the issuer itself"),
     "number": ("Does this document show an invoice number (Rechnungsnummer, Belegnummer) of its own?", "An invoice or document number is printed, with or without a label such as 'Rechnung', 'Invoice', 'Beleg' or 'Re.-Nr.'", "No invoice number is shown; only customer, order or phone numbers"),
-    "tax_id": ("Does the ISSUER of this invoice state a VAT identification number or a tax number of its own?", "A VAT ID, UID, USt-IdNr., VAT registration number or Steuernummer of the issuer is printed", "No such number is printed, or it belongs only to the customer"),
+    "tax_id": ("Does the ISSUER of this invoice state a VAT identification number or a tax number of its own?", "A VAT ID, UID, USt-IdNr., VAT registration number, Steuernummer or Kleinunternehmer-Identifikationsnummer of the issuer is printed", "No such number is printed, or it belongs only to the customer"),
     "distance": ("Does the invoice say that this is an intra-Community distance sale, meaning goods sent to a customer in another EU country (Fernverkauf, § 3c UStG, One-Stop-Shop, OSS)?", "The text names a distance sale, § 3c UStG or the One-Stop-Shop scheme", "The text says nothing about a distance sale to another EU country"),
     "date": ("Is the date on which this invoice was issued stated?", "An invoice date is printed, with a label or next to the place or the invoice number", "No invoice date is stated; only due dates, order dates or delivery dates"),
 }

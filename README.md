@@ -2,7 +2,7 @@
 
 Checks incoming invoices before they are posted or paid: arithmetic, mandatory content under section 14 of the German VAT act, IBAN changes, and XML against PDF for e-invoices (ZUGFeRD, XRechnung, Peppol).
 
-Live: https://invoicecheck.app.mintapis.com ([Deutsch](https://invoicecheck.app.mintapis.com/de), [API](https://invoicecheck.app.mintapis.com/api-docs))
+Live: https://belegsieb.decisionmodels.io ([Deutsch](https://belegsieb.decisionmodels.io/de), [API](https://belegsieb.decisionmodels.io/api-docs))
 
 - `app/engine/fields.py`, `rules.py`: deterministic extraction and arithmetic
 - `app/engine/semantic.py`: typed questions to the decision model `reax-1.5` (EU region)

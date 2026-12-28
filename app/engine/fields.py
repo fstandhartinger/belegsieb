@@ -85,6 +85,7 @@ def vat_ids(text):
         cc, tail = m[1], text[m.end():m.end() + 26].split("\n")[0]
         raw = re.split(r"\s{2,}|[|·;,/]", tail)[0].upper()
         buf, best = "", None
+        if re.match(r"[\d ]+-?EX\b", raw): continue  # small-business number, not a VAT ID
         for ch in raw:
             if ch.isalnum(): buf += ch
             elif ch not in " .-": break
@@ -169,7 +170,8 @@ def extract(text):
     amounts(lines, f)
     f["ibans"], f["vat_ids"] = ibans(T), vat_ids(T)
     m = re.search(r"(?:steuer-?\s?(?:nummer|nr)|st\.?-?\s?nr|tax (?:no|number|id))[.:\s]*((?:\d{2,3}\s?/\s?\d{3,4}\s?/\s?\d{4,5})|\d{10,13})", T, re.I) or re.search(r"\b(\d{2,3}/\d{3,4}/\d{4,5})\b", T)
-    f["tax_no"] = m[1] if m else None
+    ku = re.search(r"kleinunternehmer[- ]?(?:ident\w*|id)[^\n\d]{0,24}((?:[A-Z]{2}[ -]?)?\d[\d /-]{5,16}(?:EX)?)|\b([A-Z]{2}[ -]?[\dA-Z]{6,12}-?EX)\b", T, re.I)  # § 34a UStDV: own number of small businesses
+    f["tax_no"] = m[1] if m else (ku[1] or ku[2]).strip() if ku else None
     cur = re.search(r"€|\bEUR\b|\bEuro\b", T) and "EUR" or re.search(r"\bCHF\b", T) and "CHF" or re.search(r"\bUSD\b|\$", T) and "USD" or re.search(r"\bGBP\b|£", T) and "GBP"
     f["currency"] = cur or None
     f["items"] = line_items(lines)

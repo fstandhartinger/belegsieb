@@ -14,6 +14,7 @@ from .engine import check as engine, docs, semantic
 
 HERE = Path(__file__).parent
 BASE = os.environ.get("BASE_URL", "http://localhost:8000")
+OLD = {h for h in os.environ.get("OLD_HOSTS", "").split(",") if h}  # earlier addresses: pages move to BASE, API calls and forms keep working there
 SECRET = os.environ.get("LICENCE_SECRET") or secrets.token_hex(32)
 os.environ.setdefault("LICENCE_SECRET", SECRET)
 STATS = os.environ.get("STATS_TOKEN", "")
@@ -80,12 +81,14 @@ def visitor(req):
 
 @app.middleware("http")
 async def guard(req: Request, call_next):
+    if OLD and req.headers.get("host") in OLD and req.method in ("GET", "HEAD") and not req.url.path.startswith(("/api/", "/billing/", "/static/", "/healthz")):
+        return RedirectResponse(BASE + req.url.path + ("?" + req.url.query if req.url.query else ""), 301)
     n = req.headers.get("content-length")
     if req.method in ("POST", "PUT") and (not n or not n.isdigit() or int(n) > MAX_BODY):
         return JSONResponse({"error": {"code": "too_big", "message": "Max. 8 MB / 8 MB maximum."}}, 413)
     if req.method == "POST" and not req.url.path.startswith("/api/v1/"):
         o = req.headers.get("origin")
-        if (o and o != "null" and o.rstrip("/") != BASE) or req.headers.get("sec-fetch-site") in ("cross-site",): return JSONResponse({"error": {"code": "origin", "message": "Cross-site request refused."}}, 403)
+        if (o and o != "null" and o.rstrip("/") not in {BASE, *("https://" + h for h in OLD)}) or req.headers.get("sec-fetch-site") in ("cross-site",): return JSONResponse({"error": {"code": "origin", "message": "Cross-site request refused."}}, 403)
     r = await call_next(req)
     h = r.headers
     h["X-Content-Type-Options"], h["Referrer-Policy"], h["X-Frame-Options"] = "nosniff", "strict-origin-when-cross-origin", "DENY"

@@ -212,3 +212,26 @@ def test_exemption_and_captured_value_in_the_middle(monkeypatch):
     t = "Müller Bau GmbH\nWeg 1, 10115 Berlin\nUSt-IdNr. DE999999995\nHuber GmbH\nDorfstr. 2, 94032 Passau\nRechnungsnummer: T-1\nRechnungsdatum: 12.11.2026\n" + filler + "Leistungsdatum: 10.11.2026\n" + note + "\n" + filler + "Gesamtbetrag     800,00 EUR\n"
     r = asyncio.run(check.check(t, lang="de", extracted={"service_date": "10.11.2026"})); k = {x["key"]: x["status"] for x in r["findings"]}
     assert k["vat_case"] == "info" and k["f_service_date"] == "ok" and r["verdict"] == "clean", r["findings"]
+
+def test_small_business_number():
+    from app.engine import fields
+    for line in ("Kleinunternehmer-Identifikationsnummer: DE123456789EX", "Kleinunternehmer-IdNr. DE 123456789-EX", "KU-IdNr. DE123456789EX"):
+        f = fields.extract("Anna Kern, Ring 1, 10115 Berlin\n" + line + "\nRechnung Nr. 7\nGesamtbetrag 200,00 EUR\n"); assert f["tax_no"] and not f["vat_ids"], (line, f["tax_no"], f["vat_ids"])
+    assert not fields.extract("Musterfirma GmbH\nKunde Muster 12\nRechnung 77 INDEX COMPLEX\nGesamt 10,00")["tax_no"]
+
+def test_checkout_without_vat_id(monkeypatch):
+    import asyncio
+    from app import billing
+    sent = {}
+    async def call(m, p, d=None): sent.update(d or {}); return {"url": "x"}
+    async def price(p): return "p"
+    monkeypatch.setattr(billing, "call", call); monkeypatch.setattr(billing, "price", price); asyncio.run(billing.checkout("starter", "de"))
+    assert sent["tax_id_collection[enabled]"] == "true" and "tax_id_collection[required]" not in sent
+
+def test_old_address(c, monkeypatch):
+    monkeypatch.setattr(main, "OLD", {"old.example"}); h = {"host": "old.example"}
+    r = c.get("/de/app?x=1", headers=h, follow_redirects=False); assert r.status_code == 301 and r.headers["location"] == main.BASE + "/de/app?x=1"
+    assert c.get("/healthz", headers=h).status_code == 200
+    assert c.post("/api/v1/check", json={"text": GOOD}, headers=h, follow_redirects=False).status_code == 401
+    assert c.post("/api/check", json={"text": GOOD}, headers={**h, "origin": "https://old.example", **ip(31)}, follow_redirects=False).status_code == 200
+    assert c.post("/api/check", json={"text": GOOD}, headers={**h, "origin": "https://evil.example", **ip(32)}).status_code == 403

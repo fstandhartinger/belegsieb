@@ -16,7 +16,7 @@
 {% block main %}
 <section class="hero"><div class="wrap">
 <h1>{{ 'Eingangsrechnungen prüfen, bevor Sie buchen oder bezahlen' if de else 'Check incoming invoices before you post or pay them' }}</h1>
-<p class="lead">{{ 'BelegSieb rechnet nach, prüft die Pflichtangaben nach § 14 UStG und meldet geänderte Bankdaten. Sie sehen nur die Auffälligkeiten an und geben frei.' if de else 'BelegSieb redoes the arithmetic, checks the mandatory details and reports changed bank data. Review the findings before you approve the invoice.' }}</p>
+<p class="lead">{{ 'BelegSieb rechnet nach, prüft die Pflichtangaben nach § 14 UStG und meldet geänderte Bankdaten. Sie prüfen die Hinweise, bevor Sie die Rechnung freigeben.' if de else 'BelegSieb recalculates the amounts, checks the mandatory details and reports changed bank data. Review the findings before you approve the invoice.' }}</p>
 {% call x.tool(t, lang, samples) %}
 <div class="demo"><p class="tag">{{ 'So sieht ein Ergebnis aus' if de else 'What a result looks like' }}</p>
 <div class="verdict block"><b>{{ 'Nicht buchen, erst klären' if de else 'Do not post, clarify first' }}</b><span>{{ '1 Ausnahme' if de else '1 exception' }}</span></div>
