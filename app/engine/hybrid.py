@@ -46,6 +46,10 @@ CONDITION = re.compile(r"\b(?:bei|nach|ab)\s+(?:zahlung|überweisung|fälligkeit
 TERM = re.compile(r"(?:\btagen?|\bdays|monat\w*|\d{4})\s+(?:rein\s+)?net(?:to)?\W*(?:EUR|€)?\W*$|\bnet(?:to)?\s+\d+\s+(?:tage|days)\W*(?:EUR|€)?\W*$", re.I)
 # amounts next to a cash discount: a reduced payment or a deduction, unless the line names the invoice total itself
 INVOICE = re.compile(r"rechnungs-?(?:betrag|summe|wert)|endpreis|saldo|forderung|gesamt|brutto|netto|summe|endbetrag|\btotal|invoice|\b(?:mwst|ust|umsatzsteuer|mehrwertsteuer|vat|tax)\b", re.I)
+TOTAL = re.compile(r"rechnungs-?(?:betrag|summe|wert)|gesamt|(?:brutto|netto)(?:betrag|summe)|endbetrag|\bsumme|\btotal|invoice", re.I)
+# "(Basis netto)" says what the discount is taken from
+ONBASE = re.compile(r"\(?\b(?:[a-zäöüß]*basis|[a-zäöüß]*grundlage)\b[^\d:=)]*:?\s*(?:(?:rechnungs|gesamt)?-?(?:netto|brutto|rechnungs|gesamt)[a-zäöüß-]*|net|gross)\)?", re.I)
+TERMS = re.compile(r"zahlung|zahlbar|innerhalb|binnen|\btage|within|\bdays", re.I)
 REDUCED = re.compile(r"\b(?:nach|abz\w*|after|less|minus)\b", re.I)
 BASE = re.compile(r"skontobasis|skontofähig|skontierbar|bemessungsgrundlage|\b(?:auf|von|vom|aus|of|on)\b[^\d:=]*$", re.I)
 SAVING = re.compile(r"(?:abzug\w*|abzgl\.?|abzüglich|ersparnis|nachlass|minus|less|saving|deduction|skontobetrag|skontoabzug)\W*(?:EUR|€)?\W*$", re.I)
@@ -154,14 +158,14 @@ def _iban(xi, vis, now):
 def _discount(w, label, near, line, totals):
     """An amount next to a cash discount. None = compared like any other, "quote" = a deduction or its base, shown but never calculated, "look" = something to pay that differs from the XML; whether it only counts with the discount is for a person to say."""
     if not near or near == "due" or not totals or w in totals: return None
-    named = SKONTO.search(label + " " + line)      # the name may stand on the line above
+    named = not WORD.search(CUR.sub("", line)) and (CONDITION.search(label) or TERMS.search(label)) or SKONTO.search(label + " " + line)      # an amount alone on its line belongs to the terms above it
     if not SKONTO.search(label) and (INVOICE.search(label) and not (REDUCED.search(label) and FINAL.search(label)) and not (named and BASE.search(label)) or FOREIGN.search(label)): return None
-    text = OFBASE.sub(" ", CONDITION.sub(" ", label))
-    if FINAL.search(text) or QUAL.search(text) or INVOICE.search(INCL.sub(" ", SKONTO.split(text)[-1])): return "look"
+    text = OFBASE.sub(" ", CONDITION.sub(" ", ONBASE.sub(" ", label)))
+    if FINAL.search(text) or QUAL.search(text) or TOTAL.search(INCL.sub(" ", SKONTO.split(text)[-1])): return "look"
     if SAVING.search(label): return "quote"
-    if BASE.search(label) and w <= max(totals): return "quote"
+    if BASE.search(label) and (named or w <= max(totals)): return "quote"
     if w > max(totals) / 10: return "look" if named else None
-    return "quote" if named or not WORD.search(CUR.sub("", label)) else None
+    return "quote" if named else None
 
 
 def compare(xml, vis, text):
@@ -189,10 +193,10 @@ def compare(xml, vis, text):
     big = min([abs(x) for x in (net, gross, due) if x] or [Decimal(0)]) / 2
     current = [l for l in lines if not OLD.search(l)]; extra, second, quote = [], False, {i for i, l in enumerate(current) if SKONTO.search(FULL.sub(" ", l))}
     for r in _amounts(current):
-        role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label); final_name = FINAL.search(label) or QUAL.search(label) and not nett
+        role, v, pct, label = r[:4]; w, nett = abs(v), NETT.search(label) and not re.search(r"zahlbetrag|zu zahlen|überweis|(?:amount|total|balance) (?:due|payable)", label, re.I); final_name = FINAL.search(label) or QUAL.search(label) and not nett
         kind = _discount(w, label, r[4], current[r[5]], totals)
         if kind:
-            quote.add(r[5])
+            quote |= {r[5]} | ({r[5] - 1} if r[5] and not WORD.search(CUR.sub("", current[r[5]])) else set())
             if kind == "look": res["payable" if due is not None else "gross"] = ("open", v); second = True
             continue
         if PRICE.search(label) and not re.search(r"gesamt|end|total", label, re.I) or SUB.search(label) and (not final_name or w in explained): continue

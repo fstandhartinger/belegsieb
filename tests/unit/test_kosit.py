@@ -351,3 +351,11 @@ def test_full_payment_words_around_the_amount():
               "Amount due {} without deduction", "Amount payable {} in full", "Zu zahlen {} abzugsfrei", "Zahlbetrag ohne Abzug {}", "Zahlbetrag {} rein netto", "Bitte überweisen Sie {} ohne Abzüge", "Zahlbetrag {} (ohne Skontoabzug)"):
         assert not bad(t.format("885,36 EUR")), t
         for x in ("867,65 EUR", "885,35 EUR", "985,36 EUR"): assert bad(t.format(x)), (t, x)
+
+def test_bases_and_wrapped_deductions_are_no_payments():
+    ok = lambda *l: (r := roles((), l)).get("terms") == "terms" and not {"open", "diff"} & set(r.values()); T = "2 % Skonto bei Zahlung innerhalb von 10 Tagen"
+    for l in (("2 % Skonto auf eine Skontobasis von 1000,00 EUR",), (T, "Skontobasis 1000,00 EUR"), ("Skontofähiger Betrag 1000,00 EUR", T), ("2 % Skonto auf 1000,00 EUR",), ("Skonto 2 % (Basis netto): 14,88 EUR",), ("Skonto 2 % (Basis netto): 17,71 EUR",), ("Skonto 2 % (Skontobasis: Nettobetrag) = 14,88 EUR",), ("Skonto 2 % netto: 14,88 EUR",),
+              ("2 % Skonto (Basis: Rechnungsbetrag): 17,71 EUR",), ("2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "- 17,71 EUR"), ("2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "17,71 EUR"), ("2 % Skonto", "-17,71"), ("Skontobetrag", "17,71 EUR", T)): assert ok(*l), (l, roles((), l))
+    for l in ((T, "Zahlbetrag netto 744,00 EUR"), ("2 % Skonto (Basis netto), Zahlbetrag 870,48 EUR",), (T, "Zahlbetrag", "867,65 EUR"), ("Skontobasis 1000,00 EUR, Zahlbetrag 867,65 EUR", T), ("2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "867,65 EUR")): assert "open" in roles((), l).values(), l
+    assert "Bei Zahlung" in " ".join(hybrid.compare({"number": None, "net": None, "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), "2 % Skonto\nBei Zahlung innerhalb von 10 Tagen\n- 17,71 EUR")["terms"][2])
+    assert "payable" not in roles((), ("885,35 EUR", T)) and roles((), ("885,35 EUR", T))["extra"] == "extra"       # an amount without any name is only mentioned
