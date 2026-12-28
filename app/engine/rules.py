@@ -227,7 +227,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
         if part("diff"): R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + part("diff"), "The XML and the visible PDF contradict each other. " + part("diff"), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=ask)
         elif "skonto" in res and not part("open"):
             w, p, b, save, pay = res["skonto"][2]; act = ("Skontobetrag vor der Zahlung klären.", "Clarify the discount before you pay.")
-            if p is None: R.add("xml", "warn", None, f"Das Skonto im PDF ist nicht nachvollziehbar: Dort stehen {m(w)} ohne Prozentsatz, bei {m(b)}.", f"The cash discount in the PDF cannot be followed: it says {m(w)} without a rate, on {m(b)}.", act=act)
+            if p is None: R.add("xml", "warn", None, f"Eine Skontoangabe im PDF ließ sich nicht sicher nachrechnen: {m(w)}.", f"A cash discount in the PDF could not be recalculated with certainty: {m(w)}.", act=("Satz, Grundbetrag und Betrag vor der Zahlung selbst vergleichen.", "Compare rate, base and amount yourself before you pay."))
             else:
                 rate = f"{(p * 100).normalize():f}"; rate = rate.replace(".", ",") if lang == "de" else rate
                 R.add("xml", "warn", None, f"Das Skonto im PDF passt nicht: Dort steht {m(w)}. {rate} % von {m(b)} sind {m(save)}, zu zahlen wären {m(pay)}.", f"The cash discount in the PDF does not fit: it says {m(w)}. {rate}% of {m(b)} is {m(save)}, leaving {m(pay)} to pay.", act=act)

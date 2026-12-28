@@ -369,3 +369,15 @@ def test_cash_discount_blocks():
 
 def test_other_deduction_below_terms():
     assert roles((), ["Zahlbar innerhalb 30 Tagen netto bis 04.07.2018, 3% Skonto innerhalb 10 Tagen bis 15.06.2018", "Zu- und Abschläge", "Abschlag Sondernachlass 10,00 19 % UST"]).get("skonto") is None
+
+def test_cash_discount_lines_in_any_order(monkeypatch):
+    from itertools import permutations
+    bad = lambda l: any(v in ("open", "diff", "skonto") for v in roles((), l).values()); missed, false = [], []
+    for basis, save in ((None, "17,71"), ("Skontobasis 744,00 EUR", "14,88"), ("2 % Skonto vom Nettobetrag 744,00 EUR", "14,88")):
+        for head in permutations([x for x in (basis, None if basis and "%" in basis else "2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen") if x]):
+            for name in ("Abzug", "Abzugsbetrag", "abzgl.", "Skontobetrag", "Ersparnis", "minus"):
+                if bad(list(head) + [f"{name} {save} EUR"]): false.append((head, name))
+                missed += [(head, name, x) for x in ("10,00", "17,71" if basis else "17,72") if not bad(list(head) + [f"{name} {x} EUR"])]
+    assert missed == [] and false == []
+    r = pdfrow(monkeypatch, more=["2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "- 10,00 EUR"]); assert r["status"] == "warn" and "nicht sicher nachrechnen" in r["message"] and "Brutto" not in r["message"]
+    assert "skonto" not in roles((), ["2 % Skonto innerhalb von 10 Tagen", "Zusätzlicher Kulanznachlass", "Abzug 10,00 EUR"])
