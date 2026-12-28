@@ -34,7 +34,7 @@ LAB = {"f_skip": ("Erfasste Werte", "Captured values"), "gap": ("Vollständigkei
        "tax_id": ("Steuernummer / USt-IdNr.", "VAT ID / tax number"), "number": ("Rechnungsnummer", "Invoice number"), "date": ("Rechnungsdatum", "Invoice date"), "service": ("Leistungsdatum / Zeitraum", "Date of supply / period"),
        "goods": ("Leistungsbeschreibung", "Description of goods / services"), "items": ("Positionen", "Line items"), "rate": ("Steuersatz", "VAT rate"), "vat": ("Umsatzsteuerbetrag", "VAT amount"), "gross": ("Netto + USt = Brutto", "Net + VAT = gross"),
        "vat_case": ("Steuerliche Behandlung", "VAT treatment"), "iban": ("IBAN", "IBAN"), "iban_known": ("IBAN gegen Stammdaten", "IBAN against master data"), "bank_change": ("Hinweis auf geänderte Bankdaten", "Notice of changed bank details"),
-       "due": ("Fälligkeit", "Due date"), "limit": ("Betragsgrenze", "Amount limit"), "format": ("E-Rechnungs-Format", "E-invoice format"), "xml": ("E-Rechnung: XML gegen PDF", "E-invoice: XML against PDF"), "skonto": ("Skonto im PDF", "Cash discount in the PDF"), "own": ("Empfänger gegen Mandant", "Recipient against client"),
+       "due": ("Fälligkeit", "Due date"), "limit": ("Betragsgrenze", "Amount limit"), "format": ("E-Rechnungs-Format", "E-invoice format"), "xml": ("E-Rechnung: XML gegen PDF", "E-invoice: XML against PDF"), "skonto": ("Skonto", "Cash discount"), "own": ("Empfänger gegen Mandant", "Recipient against client"),
        "f_supplier": ("Lieferant", "Supplier"), "f_vat_id": ("USt-IdNr.", "VAT ID"), "f_number": ("Rechnungsnummer", "Invoice number"), "f_date": ("Rechnungsdatum", "Invoice date"), "f_service_date": ("Leistungsdatum", "Date of supply"),
        "f_net": ("Netto", "Net"), "f_vat": ("USt-Betrag", "VAT amount"), "f_gross": ("Brutto", "Gross"), "f_iban": ("IBAN", "IBAN"), "f_due": ("Fälligkeit", "Due date"), "f_currency": ("Währung", "Currency")}
 REF = {"doc": ("§ 14 Abs. 1", "Art. 218"), "supplier": ("§ 14 Abs. 4 Nr. 1", "Art. 226 (5)"), "recipient": ("§ 14 Abs. 4 Nr. 1", "Art. 226 (5)"), "tax_id": ("§ 14 Abs. 4 Nr. 2", "Art. 226 (3)"), "date": ("§ 14 Abs. 4 Nr. 3", "Art. 226 (1)"),
@@ -43,6 +43,9 @@ REF = {"doc": ("§ 14 Abs. 1", "Art. 218"), "supplier": ("§ 14 Abs. 4 Nr. 1", "
 DOCN = {"invoice": ("Rechnung", "Invoice"), "credit_note": ("Gutschrift / Storno", "Credit note"), "quote": ("Angebot", "Quote"), "proforma": ("Proforma / Auftragsbestätigung", "Pro forma / order confirmation"), "reminder": ("Mahnung", "Payment reminder"), "delivery_note": ("Lieferschein", "Delivery note"), "other": ("Sonstiges", "Other")}
 CASEN = {"taxed": ("mit Umsatzsteuer", "VAT charged"), "small_business": ("Kleinunternehmer (§ 19 UStG)", "small-business scheme"), "reverse_charge": ("Reverse Charge (§ 13b UStG)", "reverse charge"), "intra_eu_or_export": ("innergemeinschaftlich / Ausfuhr", "intra-EU supply / export"),
          "other_exemption": ("andere Steuerbefreiung", "other exemption"), "no_reason": ("ohne Begründung steuerfrei", "no VAT, no reason given")}
+
+
+SKONTO = re.compile(r"#SKONTO#TAGE=(\d{1,3})#PROZENT=(\d{1,2}\.\d\d)#(?:BASISBETRAG=(\d+\.\d\d)#)?")
 
 
 class Report:
@@ -217,6 +220,7 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
     try: lim = Decimal(str(profile.get("max_amount") or 0))
     except Exception: lim = Decimal(0)
     if lim > 0 and gross is not None and gross > lim: R.add("limit", "warn", m(gross), f"Über Ihrer Freigabegrenze von {m(lim)}.", f"Above your approval limit of {m(lim)}.", act=("Zweite Freigabe einholen.", "Get a second approval."))
+    quoted = []
     # ---- hybrid e-invoice: XML is legally leading, PDF is what people read
     if xml and visible is not None and xml.get("_hybrid"):
         res, lab = hybrid.compare(xml, xml["_visible"], xml.get("_text") or ""), {"number": LAB["number"][i], "gross": LAB["f_gross"][i], "net": LAB["f_net"][i], "payable": ("Zahlbetrag", "Amount due")[i], "iban": "IBAN"}
@@ -224,18 +228,8 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
         part = lambda st: "; ".join(f"{lab[k]}: XML {show(k, a)} / PDF {show(k, b)}" for k, (t, a, b) in res.items() if t == st)
         same, seen = (", ".join(lab[k] for k, (t, _, _) in res.items() if t == st) for st in ("same", "seen"))
         ask = ("eine E-Rechnung, in der XML und PDF übereinstimmen", "an e-invoice in which XML and PDF match")
-        pct = lambda p: f"{(p * 100).normalize():f}".replace(".", "," if lang == "de" else ".")
-        if "terms" in res:       # never silent about how a cash discount was read
-            done, left = [t for t in res["terms"][2] if t[1] is not None], [m(t[0]) for t in res["terms"][2] if t[1] is None]
-            R.add("skonto", "info", None, " ".join(filter(None, (done and "Gerechnet mit " + "; ".join(f"{pct(p)} % auf {m(b)}: {m(w)} passt" for w, p, b in done) + ".", left and f"Ohne erkannten Satz, daher nicht nachgerechnet: {', '.join(left)}.", not done and not left and "Das PDF nennt ein Skonto. Ein Betrag dazu wurde nicht nachgerechnet.", "Bitte kurz mit den Zahlungsbedingungen im PDF vergleichen."))),
-                  " ".join(filter(None, (done and "Calculated with " + "; ".join(f"{pct(p)}% of {m(b)}: {m(w)} fits" for w, p, b in done) + ".", left and f"No rate recognised, so not recalculated: {', '.join(left)}.", not done and not left and "The PDF mentions a cash discount. No amount for it was recalculated.", "Please compare briefly with the payment terms in the PDF."))))
+        quoted = res["terms"][2] if "terms" in res else []
         if part("diff"): R.add("xml", "fail", None, "XML und sichtbares PDF widersprechen sich. " + part("diff"), "The XML and the visible PDF contradict each other. " + part("diff"), act=("Nicht buchen. Beim Lieferanten klären, welche Fassung gilt.", "Do not post. Clarify with the supplier which version is right."), sup=ask)
-        elif "skonto" in res and not part("open"):
-            w, p, b, save, pay = res["skonto"][2]; act = ("Skontobetrag vor der Zahlung klären.", "Clarify the discount before you pay.")
-            if p is None: R.add("xml", "warn", None, f"Eine Skontoangabe im PDF ließ sich nicht sicher nachrechnen: {m(w)}.", f"A cash discount in the PDF could not be recalculated with certainty: {m(w)}.", act=("Satz, Grundbetrag und Betrag vor der Zahlung selbst vergleichen.", "Compare rate, base and amount yourself before you pay."))
-            else:
-                rate = pct(p)
-                R.add("xml", "warn", None, f"Das Skonto im PDF passt nicht: Dort steht {m(w)}. {rate} % von {m(b)} sind {m(save)}, zu zahlen wären {m(pay)}.", f"The cash discount in the PDF does not fit: it says {m(w)}. {rate}% of {m(b)} is {m(save)}, leaving {m(pay)} to pay.", act=act)
         elif part("open"): R.add("xml", "warn", None, "Die Übereinstimmung von XML und PDF ist nicht gesichert. " + part("open"), "A match between XML and PDF is not established. " + part("open"), act=("Diese Angabe in PDF und XML selbst vergleichen.", "Compare this detail in PDF and XML yourself."))
         elif same or seen:
             gone = ", ".join(lab[k] for k in ("number", "gross") if k in res and res[k][0] is None)
@@ -243,6 +237,14 @@ def evaluate(f, sem, lang="de", profile=None, xml=None, extracted=None, visible=
             R.add("xml", "ok" if same else "info", xml["format"], " ".join(filter(None, (same and f"Im PDF unter gleicher Bezeichnung mit gleichem Wert wie in der XML gefunden: {same}.", seen and f"Auch im PDF gefunden, dort aber nicht eindeutig bezeichnet: {seen}.", gone and f"Im PDF nicht gefunden: {gone}.", more and f"Das PDF nennt außerdem Beträge, die nicht in der XML stehen: {more}. Bitte ansehen."))),
                                  " ".join(filter(None, (same and f"Found in the PDF under the same name with the same value as in the XML: {same}.", seen and f"Also found in the PDF, but not clearly named there: {seen}.", gone and f"Not found in the PDF: {gone}.", more and f"The PDF also names amounts that are not in the XML: {more}. Please have a look."))))
         else: R.add("xml", "info", xml["format"], "Im sichtbaren PDF waren keine vergleichbaren Angaben lesbar.", "The visible PDF showed no comparable details.")
+    # ---- cash discount: calculated from the structured terms of the XML only, wording in a PDF is quoted
+    terms, base = [], (xml or {}).get("gross") if (xml or {}).get("payable") is None else xml["payable"]
+    for days, p, b in SKONTO.findall((xml or {}).get("terms") or ""):
+        p, b = Decimal(p), Decimal(b) if b else base
+        if p > 0 and b and base and b > 0: s = (b * p / 100).quantize(Decimal("0.01"), ROUND_HALF_UP); terms.append((days, f"{p.normalize():f}".replace(".", "," if lang == "de" else "."), m(b), m(s), m(base - s)))
+    if terms or quoted:
+        R.add("skonto", "info", None, " ".join(filter(None, [f"Aus der XML gerechnet: {p} % bei Zahlung innerhalb von {d} Tagen, {s} von {b}, zu zahlen {z}." for d, p, b, s, z in terms] + [quoted and "Im PDF steht: " + " ".join(f"„{q}“" for q in quoted) + ". Skontoangaben im PDF werden nicht nachgerechnet, bitte selbst vergleichen."])),
+              " ".join(filter(None, [f"Calculated from the XML: {p}% if paid within {d} days, {s} of {b}, leaving {z} to pay." for d, p, b, s, z in terms] + [quoted and "The PDF says: " + " ".join(f"“{q}”" for q in quoted) + ". Cash discounts in the PDF are not recalculated, please compare them yourself."])))
     if form: _format(R, form)
     # ---- second check of values captured by another tool
     if extracted: _captured(R, f, sem, extracted, lang, i)

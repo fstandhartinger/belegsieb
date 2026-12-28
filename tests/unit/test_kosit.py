@@ -101,7 +101,7 @@ MIXED = {"taxes": [{"base": Decimal("700"), "tax": Decimal("133")}, {"base": Dec
     ("gross", "open", (), ["Endpreis 744,00 EUR"], {}), ("gross", "open", (), ["Endpreis 0,00 EUR"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 (vorherige Rechnungsnummer 2026-1190)"], {}), ("number", "open", (), ["Rechnungsnummer 2026-8888 ersetzt 2026-1190"], {}),
     ("iban", "diff", (), ["Neue IBAN " + B2 + " (vorherige IBAN " + B1 + ")"], {}), ("gross", "same", (), ["Saldo nach Anzahlung 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "same", (), ["Summe 744,00", "Rabatt gesamt 30,00", "Skontobetrag 26,56"], {}),
     # critic r11: resulting totals next to discount words, one VAT rate as final price
-    ("skonto", "skonto", (), ["Endpreis nach Skonto 985,36 EUR"], {}), ("gross", "open", (), ["Zahlbetrag nach Abzug der Anzahlung 985,36 EUR"], {}), ("gross", "open", (), ["Bitte überweisen Sie ohne Abzug 985,36 EUR"], {}),
+    ("payable", "open", (), ["Endpreis nach Skonto 985,36 EUR"], {}), ("gross", "open", (), ["Zahlbetrag nach Abzug der Anzahlung 985,36 EUR"], {}), ("gross", "open", (), ["Bitte überweisen Sie ohne Abzug 985,36 EUR"], {}),
     ("gross", "open", (), ["Endpreis inkl. Versandgebühr 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 985,36 EUR"], {}), ("gross", "open", (), ["Endpreis ohne Rabatt 400,00 EUR"], {}),
     ("gross", "open", (), ["Endpreis 833,00 EUR"], MIXED), ("gross", "same", (), ["Brutto 19 % 833,00 EUR", "Brutto 7 % 52,36 EUR"], MIXED),
     ("gross", "same", (), ["Zahlung 17.11.2026 200,00 EUR", "Zu zahlen 685,36 EUR"], {"payable": Decimal("685.36")}), ("gross", "open", (), ["Bitte überweisen Sie 200,00 EUR"], {"payable": Decimal("685.36")}),
@@ -258,31 +258,9 @@ def test_number_and_iban_wording():
     assert [l for l in ("Bitte überweisen Sie auf ", "Neue Bankverbindung: ", "Zahlungen ab sofort nur noch auf ", "Abweichende Bankverbindung für diese Rechnung: ", "Factoring: schuldbefreiend nur an ", "Zahlung an ", "Remit to: ", "Our bank account has changed: ", "Rechnungsbetrag auf ") if iban(l + B2) not in ("diff", "open")] == []
     assert [l for l in ("Volksbank IBAN ", "Weitere Bankverbindung: ", "Alte IBAN (ungültig): ", "Vorherige IBAN ") if iban(l + B2) not in ("same", "seen")] == [] and iban("Bitte überweisen Sie auf " + B1) == "same"
 
-def test_cash_discount():
-    bad = lambda *l: "skonto" in roles((), l) or "open" in roles((), l).values() or "diff" in roles((), l).values()
-    wrong = ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag " + x + " EUR" for x in ("880,00", "870,00", "867,66", "867,64", "885,36", "17,71")] + ["2 % Skonto: Abzug " + x + " EUR" for x in ("10,00", "17,70", "17,72", "141,36", "744,00")]
-    wrong += ["Bei Zahlung binnen 10 Tagen 15 % Skonto: Zahlbetrag 870,00 EUR", "Endpreis nach 2 % Skonto 800,00 EUR", "3 % Skonto auf Warenwert 700,00 EUR = 14,00 EUR"]
-    assert [l for l in wrong if not bad(l)] == [] and bad("Versicherungssumme 44000,00 EUR", "Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 880,00 EUR") and bad("2 % Skonto bis 05.12.2026", "Zahlbetrag 870,00 EUR")
-    fine = ["Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 867,65 EUR", "2 % Skonto: Abzug 17,71 EUR", "15 % Skonto: Zahlbetrag 752,56 EUR", "2 % Skonto auf Warenwert 700,00 EUR = 14,00 EUR", "2 % Skonto auf 744,00 EUR: 14,88 EUR", "Skontofähiger Betrag 885,36 EUR", "Skontofähiger Betrag 700,00 EUR", "Skontobetrag 17,71 EUR", "3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 867,65 EUR", "Skonto 2,00 % 17,71 EUR", "Zahlbar bis 05.12.2026 mit 2% Skonto 867,65 EUR oder bis 25.12.2026 netto 885,36 EUR"]
-    assert [l for l in fine if bad(l)] == []
-
-def test_cash_discount_message(monkeypatch):
-    r = pdfrow(monkeypatch, more=["2 % Skonto: Abzug 10,00 EUR"]); assert r["status"] == "warn" and "29,51" in r["message"] and "Brutto" not in r["message"]
-
 MORE_CONFLICT = [
-    ('2% cash discount if paid within 10 days: 880.00 EUR',),
-    ('Skonto 2 % = 10,00 EUR',),
-    ('Skonto (2 %) 10,00 EUR',),
-    ('2 % Skonto (10,00 EUR)',),
-    ('abzgl. 2 % Skonto 10,00 EUR',),
-    ('Bei Zahlung bis 05.12.2026 2 % Skonto, Zahlbetrag 800,00 EUR',),
-    ('Zahlbetrag bei 2 % Skonto', '880,00 EUR'),
-    ('2 % Skonto', '10,00 EUR'),
-    ('Skontobetrag 2 %: 10,00 EUR',),
-    ('Zahlbetrag abzgl. 2 % Skonto: 880,00 EUR',),
-    ('Zahlbar in 10 Tagen mit 2 % Skonto = 880,00 EUR',),
+    ('Bei Zahlung bis 05.12.2026 2 % Skonto, Zahlbetrag 780,00 EUR',),
     ('Rechnungsbetrag 985,36 EUR abzgl. 2 % Skonto 867,65 EUR',),
-    ('Rechnungsbetrag 885,36 EUR abzgl. 2 % Skonto 880,00 EUR',),
     ('Gesamt ohne Mahngebühr 985,36 EUR',),
     ('Gesamtbetrag mit Pfand 985,36 EUR',),
     ('Endsumme inkl. Verpackungspauschale 985,36 EUR',),
@@ -331,129 +309,28 @@ def test_wording_more():
     alarm = lambda l: any(v in ("open", "diff", "skonto") for v in roles((), l).values())
     assert [l for l in MORE_CONFLICT if not alarm(l)] == [] and [l for l in MORE_HARMLESS if alarm(l)] == []
 
-def test_cash_discount_binding(monkeypatch):
-    st = lambda *l: {v for v in roles((), l).values() if v in ("open", "diff", "skonto")}
-    wrong = [("2 % Skonto auf 744,00 EUR: Abzug 17,71 EUR",), ("Bei Zahlung binnen 5 Tagen 2 % Skonto: Zahlbetrag 867,65 EUR", "Bei Zahlung binnen 10 Tagen 3 % Skonto: Zahlbetrag 867,65 EUR"), ("2 % Skonto auf 744,00 EUR", "Abzug 10,00 EUR"), ("2 % Skonto", "Abzug 10,00 EUR"),
-             ("Skonto: Abzug 141,36 EUR",), ("Skonto", "Abzug 141,36 EUR"), ("10 Tage 2 % Skonto, 30 Tage netto 985,36 EUR",), ("Zahlbar innerhalb 30 Tagen netto 985,36 EUR",), ("Net 30 days 985.36 EUR",), ("3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 858,80 EUR",), ("2 % Skonto 17,71 EUR, Zahlbetrag 880,00 EUR",), ("2 % Skonto auf 985,36 EUR",)]
-    fine = [("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR",), ("Bei Zahlung binnen 5 Tagen 3 % Skonto: Zahlbetrag 858,80 EUR", "Bei Zahlung binnen 10 Tagen 2 % Skonto: Zahlbetrag 867,65 EUR"), ("2 % Skonto auf 744,00 EUR", "Abzug 14,88 EUR"), ("2 % Skonto", "Abzug 17,71 EUR"), ("Skonto: Abzug 17,71 EUR",),
-            ("10 Tage 2 % Skonto, 30 Tage netto 885,36 EUR",), ("Net 30 days 885.36 EUR",), ("2 % Skonto 17,71 EUR, Zahlbetrag 867,65 EUR",), ("Rechnungsbetrag 885,36 EUR, bei Zahlung bis 05.12.2026 2 % Skonto",), ("Bei Zahlung bis 05.12.2026 abzüglich 2 % Skonto von 17,71 EUR",), ("10 Tage 2 % Skonto (17,71 EUR), 30 Tage netto",), ("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR, Zahlbetrag 870,48 EUR",)]
-    assert [l for l in wrong if not st(*l)] == [] and [l for l in fine if st(*l)] == []
-    r = pdfrow(monkeypatch, more=["10 Tage 2 % Skonto, 30 Tage netto 1.575,60 EUR"]); assert r["status"] != "ok" and "Skonto" not in r["message"] and "1.575,60" in r["message"]
+def test_discount_in_the_pdf_is_quoted_only():
+    """Wording of a cash discount is free text: never confirmed, never a reason to block."""
+    state = lambda *l: roles((), l)
+    for l in (("2 % Skonto auf 744,00 EUR: Abzug 14,88 EUR",), ("2 % Skonto auf 744,00 EUR: Abzug 17,71 EUR",), ("Zahlbetrag 867,65 EUR", "2 % Skonto vom Rechnungsbetrag netto"), ("2 % Skonto bei Zahlung innerhalb von 10 Tagen", "Zahlbetrag 870,48 EUR", "Skontobasis: Nettobetrag"),
+              ("Abzug 10,00 EUR", "Basis netto", "2 % Skonto"), ("Skonto 2 % vom Rechnungsbetrag: 17,71 EUR",), ("2 % Skonto auf den Gesamtbetrag 17,71 EUR",), ("Skontofähiger Betrag 700,00 EUR",), ("Skontobasis", "700,00 EUR", "3 % Skonto"), ("2 % cash discount within 10 days: 867.65 EUR",), ("3 % Skonto bis 05.12.2026: 858,80 EUR, 2 % bis 12.12.2026: 867,65 EUR",), ("2 % Skonto", "Endbetrag nach Abzug 867,65 EUR")):
+        r = state(*l); assert r.pop("terms") == "terms" and not {"open", "diff"} & set(r.values()), (l, r)
+    # far outside of what a discount can be: have a look, but no contradiction
+    for l in (("2 % Skonto: Zahlbetrag 600,00 EUR",), ("2 % Skonto", "Zahlbetrag 985,36 EUR"), ("2 % Skonto: Abzug 141,36 EUR",), ("10 Tage 2 % Skonto, 30 Tage netto 985,36 EUR",), ("Zahlbetrag 500,00 EUR", "2 % Skonto")):
+        r = state(*l); assert "open" in r.values() and "diff" not in r.values(), (l, r)
+    # the invoice total itself stays a contradiction, whatever stands below it
+    assert "diff" in roles(("Rechnungsbetrag 885,36 EUR", "Rechnungsbetrag 867,65 EUR"), ["2 % Skonto bei Zahlung innerhalb von 10 Tagen"]).values()
+    assert roles((), ["Rechnungsbetrag 985,36 EUR", "2 % Skonto"])["gross"] == "open" and "terms" not in state("Bitte bis 05.12.2026 zahlen")
+    # lines near the terms that have nothing to do with them
+    assert "Porto" not in str(hybrid.compare({"number": None, "net": None, "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), "Porto 5,00 EUR\n2 % Skonto")["terms"])
 
-PAYABLE = ['Bei Zahlung binnen 10 Tagen {p} % Skonto: Zahlbetrag {x} EUR','Zahlbar bis 05.12.2026 abzüglich {p} % Skonto: {x} EUR','Bis 05.12.2026 mit {p} % Skonto {x} EUR','Zahlbetrag bei {p} % Skonto {x} EUR','{p} % Skonto bis 05.12.2026|Zahlbetrag {x} EUR','Zahlbetrag {x} EUR bei {p} % Skonto','{p}% Skonto innerhalb von 10 Tagen = {x} EUR','Rechnungsbetrag abzgl. {p} % Skonto {x} EUR','{p} % cash discount within 10 days, amount payable {x} EUR','Skonto {p} %, zu zahlen {x} EUR']
-SAVING = ['{p} % Skonto: Abzug {x} EUR','Skonto {p} % = {x} EUR','Skonto ({p} %) {x} EUR','{p} % Skonto|Abzug {x} EUR','Skontobetrag {p} %: {x} EUR','abzgl. {p} % Skonto {x} EUR','{p} % Skonto auf 885,36 EUR = {x} EUR','Skontobetrag {x} EUR ({p} %)']
-def test_cash_discount_product():
-    show = lambda x: f"{x:.2f}".replace(".", ","); g = Decimal("885.36"); missed, false = [], []
-    alarm = lambda t, p, x: any(v in ("open", "diff", "skonto") for v in roles((), t.format(p=p, x=show(x)).split("|")).values())
-    for p in ("1", "2", "2,5", "3,00", "10"):
-        save = (g * Decimal(p.replace(",", ".")) / 100).quantize(Decimal("0.01"), "ROUND_HALF_UP")
-        for texts, right in ((PAYABLE, g - save), (SAVING, save)):
-            missed += [(t, p, d) for t in texts for d in ("0.01", "-0.01", "5", "100", "-7.31") if right + Decimal(d) > 0 and not alarm(t, p, right + Decimal(d))]; false += [(t, p) for t in texts if alarm(t, p, right)]
-    assert missed == [] and false == []
-
-BLOCKS = ['{p} % Skonto auf {b} EUR: Abzug {s} EUR','{p} % Skonto auf {b} EUR: Zahlbetrag {z} EUR','Abzug {s} EUR ({p} % Skonto auf {b} EUR)','Zahlbetrag {z} EUR ({p} % Skonto auf {b} EUR)','Skontobetrag {s} EUR ({p} % auf {b} EUR)','{s} EUR Skonto ({p} % von {b} EUR)',
- 'Skontobasis {b} EUR|{p} % Skonto: Abzug {s} EUR','Skontofähiger Betrag {b} EUR|{p} % Skonto: Zahlbetrag {z} EUR','Skontobasis: {b} EUR|{p} % Skonto|Abzug {s} EUR','Skontobasis {b} EUR, {p} % Skonto, Abzug {s} EUR',
- '{p} % Skonto auf {b} EUR|Abzug {s} EUR','{p} % Skonto auf {b} EUR|Bei Zahlung innerhalb von 10 Tagen|Abzug {s} EUR','{p} % Skonto auf {b} EUR|Zahlbar bis 05.12.2026|Abzug: {s} EUR','{p} % Skonto auf {b} EUR|Abzug {s} EUR|Zahlbetrag {z} EUR','Bei Zahlung bis 05.12.2026|{p} % Skonto auf {b} EUR = {s} EUR','{p} % Skonto auf {b} EUR: Abzug {s} EUR, Zahlbetrag {z} EUR','Skonto {p} % auf {b} EUR: {s} EUR']
-BLOCKS_TOTAL = ['{p} % Skonto|Bei Zahlung innerhalb von 10 Tagen|Abzug {s} EUR','{p} % Skonto|Bei Zahlung innerhalb von 10 Tagen|Zahlbetrag {z} EUR','{p} % Skonto bis 05.12.2026|Abzug {s} EUR','Zahlungsbedingungen:|10 Tage {p} % Skonto, 30 Tage netto|Skontobetrag {s} EUR','Abzug {s} EUR ({p} % Skonto)','{p} % Skonto|Abzug {s} EUR|Zahlbetrag {z} EUR']
-def test_cash_discount_blocks():
-    show = lambda x: f"{x:.2f}".replace(".", ","); g = Decimal("885.36"); missed, false = [], []
-    for p in ("1", "2,5", "3,00"):
-        for b in (g, Decimal("744.00")):
-            share = lambda v: (v * Decimal(p.replace(",", ".")) / 100).quantize(Decimal("0.01"), "ROUND_HALF_UP"); s = share(b); z = g - s
-            for t in BLOCKS + (BLOCKS_TOTAL if b == g else []):
-                alarm = lambda s, z: any(v in ("open", "diff", "skonto") for v in roles((), t.format(p=p, b=show(b), s=show(s), z=show(z)).split("|")).values())
-                if alarm(s, z): false.append(t)
-                wrong = [(s + d, z) for d in (Decimal("0.01"), Decimal(6)) if "{s}" in t] + [(s, z + d) for d in (Decimal("-0.01"), Decimal(6)) if "{z}" in t] + ([(share(g), z)] if b != g and "{s}" in t else []) + ([(s, b - s)] if b != g and "{z}" in t else [])
-                missed += [(t, w) for w in wrong if not alarm(*w)]
-    assert missed == [] and false == []
-
-def test_other_deduction_below_terms():
-    assert roles((), ["Zahlbar innerhalb 30 Tagen netto bis 04.07.2018, 3% Skonto innerhalb 10 Tagen bis 15.06.2018", "Zu- und Abschläge", "Abschlag Sondernachlass 10,00 19 % UST"]).get("skonto") is None
-
-def test_cash_discount_lines_in_any_order(monkeypatch):
-    from itertools import permutations
-    bad = lambda l: any(v in ("open", "diff", "skonto") for v in roles((), l).values()); missed, false = [], []
-    for basis, save in ((None, "17,71"), ("Skontobasis 744,00 EUR", "14,88"), ("2 % Skonto vom Nettobetrag 744,00 EUR", "14,88")):
-        for head in permutations([x for x in (basis, None if basis and "%" in basis else "2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen") if x]):
-            for name in ("Abzug", "Abzugsbetrag", "abzgl.", "Skontobetrag", "Ersparnis", "minus"):
-                if bad(list(head) + [f"{name} {save} EUR"]): false.append((head, name))
-                missed += [(head, name, x) for x in ("10,00", "17,71" if basis else "17,72") if not bad(list(head) + [f"{name} {x} EUR"])]
-    assert missed == [] and false == []
-    r = pdfrow(monkeypatch, more=["2 % Skonto", "Bei Zahlung innerhalb von 10 Tagen", "- 10,00 EUR"]); assert r["status"] == "warn" and "nicht sicher nachrechnen" in r["message"] and "Brutto" not in r["message"]
-    assert "skonto" not in roles((), ["2 % Skonto innerhalb von 10 Tagen", "Zusätzlicher Kulanznachlass", "Abzug 10,00 EUR"])
-
-def test_cash_discount_offers(monkeypatch):
-    bad = lambda *l: any(v in ("open", "diff", "skonto") for v in roles((), l).values()); missed, false = [], []
-    A, B = ("2 % Skonto auf 885,36 EUR", "17,71", "14,88"), ("2 % Skonto, Skontobasis 744,00 EUR", "14,88", "17,71")
-    C3, D3 = ("3 % Skonto auf 885,36 EUR", "26,56", "22,32"), ("3 % Skonto, Skontobasis 744,00 EUR", "22,32", "26,56")
-    for first in (A, B):
-        for second in (C3, D3):
-            for link in ("Alternativ: ", "Alternativ ", "oder ", ""):
-                for join in ((lambda h, x: [h, f"Abzug {x} EUR"]), (lambda h, x: [h + f": Abzug {x} EUR"])):
-                    for k, (x, y) in enumerate(((1, 1), (2, 1), (1, 2))):
-                        l = join(first[0], first[x]) + join(link + second[0], second[y])
-                        if k == 0 and bad(*l): false.append(l)
-                        if k and not bad(*l): missed.append(l)
-    for name in ("Skontobasis", "Skontofähiger Betrag", "Bemessungsgrundlage", "Skontobasis:"):
-        for value in ("744,00 EUR", "EUR 744,00", "744,00"):
-            for rest in (("2 % Skonto", "Abzug {} EUR"), ("2 % Skonto: Abzug {} EUR",), ("Skonto 2 %", "Skontobetrag {} EUR")):
-                l = [name, value] + list(rest)
-                if bad(*[x.format("14,88") for x in l]): false.append(l)
-                if not bad(*[x.format("17,71") for x in l]): missed.append(l)
-    for name in ("Abzugsbetrag", "Abzug", "Skontobetrag", "Skonto", "Ersparnis"):
-        for terms in ("2 % Skonto bei Zahlung innerhalb von 10 Tagen", "Bei Zahlung innerhalb von 10 Tagen 2 % Skonto") + (("2 % bei Zahlung innerhalb von 10 Tagen",) if "Skonto" in name else ()):
-            if bad(f"{name} 17,71 EUR", terms): false.append((name, terms))
-            if not bad(f"{name} 10,00 EUR", terms): missed.append((name, terms))
-    for t in ("Skonto 2 % vom Nettobetrag: Abzug {} EUR", "2 % Skonto vom Nettobetrag, Abzug {} EUR", "Skonto 2 % auf den Nettobetrag: Ersparnis {} EUR"):
-        if bad(t.format("14,88")): false.append(t)
-        if not bad(t.format("17,71")): missed.append(t)
-    assert missed == [] and false == []
-    assert not bad("Treuerabatt", "Abzug 10,00 EUR", "2 % Skonto bei Zahlung innerhalb von 10 Tagen") and not bad("Skonto 2 % vom Rechnungsbetrag: Abzug 17,71 EUR")
-
-def test_cash_discount_is_never_silent(monkeypatch):
-    def note(*more):
+def test_discount_message(monkeypatch):
+    def note(terms=None, *more):
         with monkeypatch.context() as m:
-            m.setattr(E, "TEXT", E.TEXT + list(more)); r = rows(None, E.pdf(E.cii()), "a.pdf")[1].get("skonto"); return r and (r["status"], r["message"])
-    s, m = note("2 % Skonto", "Abzug 29,51 EUR"); assert s == "info" and "2 % auf 1.475,60 EUR: 29,51 EUR passt" in m
-    assert "nicht nachgerechnet: 20,00 EUR" in note("Skontobetrag 20,00 EUR")[1] and "Ein Betrag dazu wurde nicht" in note("2 % Skonto innerhalb von 10 Tagen")[1]
-    assert note() is None
-
-OFFERS = ["{p} % Skonto auf {b} EUR: Abzug {s} EUR", "Abzug {s} EUR ({p} % Skonto auf {b} EUR)", "{p} % Skonto, Skontobasis {b} EUR: Abzug {s} EUR", "Abzug {s} EUR|{p} % Skonto auf {b} EUR", "{p} % Skonto auf {b} EUR|Abzug {s} EUR", "Skontobetrag {s} EUR|{p} % auf {b} EUR", "Skontobasis|{b} EUR|{p} % Skonto: Abzug {s} EUR"]
-def test_two_offers_in_any_layout():
-    from itertools import product
-    bad = lambda t: any(v in ("open", "diff", "skonto") for v in roles((), t.split("|")).values()); sums = {"885,36": ("17,71", "26,56"), "744,00": ("14,88", "22,32")}; missed, false = [], []
-    for one, two, join, b1, b2 in product(OFFERS, OFFERS, (" oder ", " Variante 2: ", " ", ", ", "|Alternativ: ", "|Variante 2: ", "|"), sums, sums):
-        if "|" not in join and "|" in one + two: continue
-        l = lambda x, y: one.format(p=2, b=b1, s=x) + join + two.format(p=3, b=b2, s=y); x, y = sums[b1][0], sums[b2][1]
-        if bad(l(x, y)): false.append(l(x, y))
-        missed += [t for t in (l("14,88" if x == "17,71" else "17,71", y), l(x, "22,32" if y == "26,56" else "26,56")) if not bad(t)]
-    assert missed == [] and false == []
-    assert hybrid.compare({"number": None, "net": None, "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), "Reparatur: Abzug 10,00 EUR\n2 % Skonto")["terms"][2] == [(Decimal("10.00"), None, None)]
-
-def test_amount_to_pay_above_its_terms():
-    bad = lambda *l: any(v in ("open", "diff", "skonto") for v in roles((), l).values()); T = "{} % Skonto bei Zahlung innerhalb von 10 Tagen"
-    for head in ((), ("5 Tage 2 % Skonto", "Skontobetrag 17,71 EUR"), ("Zahlbetrag 867,65 EUR", T.format(2))):
-        for link in ("", "Alternativ: ", "oder "): assert not bad(*head, link + "Zahlbetrag 858,80 EUR", T.format(3)) and bad(*head, link + "Zahlbetrag 858,81 EUR", T.format(3)) and (bad(*head, link + "Zahlbetrag 867,65 EUR", T.format(3)) or len(head) == 2 and "Tage 2" in head[0] and not link)
-    assert not bad("Zahlbetrag 885,36 EUR", T.format(2)) and bad("Rechnungsbetrag 867,65 EUR", T.format(2))
-
-NET_WORDS = ['vom Rechnungsbetrag netto','vom Rechnungsbetrag (netto)','vom Netto-Rechnungsbetrag','auf den Nettobetrag','auf den Nettowarenwert','auf Netto','auf den Betrag ohne MwSt.','vom Rechnungsbetrag ohne Umsatzsteuer','auf den Gesamtbetrag vor Steuern','vom Betrag exkl. USt','auf den Rechnungsbetrag zzgl. MwSt.','of the net amount','on the amount excluding VAT','auf den Warenwert','auf die Nettosumme','vom Gesamtbetrag netto','auf Nettobasis','(Skontobasis: Nettobetrag)','(Basis netto)']
-GROSS_WORDS = ['vom Rechnungsbetrag','auf den Gesamtbetrag','vom Bruttobetrag','auf die Rechnungssumme','vom Endbetrag','auf den Rechnungsbetrag inkl. MwSt.','of the invoice total','on the total amount','','auf den Zahlbetrag','vom Rechnungsbetrag brutto','innerhalb von 10 Tagen']
-SAVE_FORMS = ['2 % Skonto {n}|Abzug {s} EUR','2 % Skonto {n}: Abzug {s} EUR','Skonto 2 % {n}: {s} EUR','2 % Skonto {n}|bei Zahlung innerhalb von 10 Tagen|Abzug {s} EUR','Abzug {s} EUR|2 % Skonto {n}','Skontobetrag {s} EUR (2 % {n})','2 % Skonto {n} = {s} EUR']
-PAY_FORMS = ['Zahlbetrag {s} EUR|2 % Skonto {n}','Zu zahlen: {s} EUR|Bei Zahlung innerhalb von 10 Tagen|2 % Skonto {n}','Alternativ: Zahlbetrag {s} EUR|2 % Skonto {n} bei Zahlung innerhalb von 10 Tagen','2 % Skonto {n}|Zahlbetrag {s} EUR','2 % Skonto {n}: Zahlbetrag {s} EUR','Zahlbetrag {s} EUR (2 % Skonto {n})','2 % Skonto {n}, zu zahlen {s} EUR','Zahlbetrag nach Abzug von 2 % Skonto {n}: {s} EUR','2 % Skonto {n}|Zahlbar bis 05.12.2026: {s} EUR']
-def test_base_named_in_words():
-    bad = lambda t, n, s: any(v in ("open", "diff", "skonto") for v in roles((), t.format(n=n, s=s).split("|")).values()); missed, false = [], []
-    for words, forms, right, wrong in ((NET_WORDS, SAVE_FORMS, "14,88", ["17,71"]), (GROSS_WORDS, SAVE_FORMS, "17,71", ["14,88"]), (NET_WORDS, PAY_FORMS, "870,48", ["867,65", "729,12"]), (GROSS_WORDS, PAY_FORMS, "867,65", ["870,48"])):
-        for n in words:
-            for t in forms: false += [(t, n)] if bad(t, n, right) else []; missed += [(t, n, w) for w in wrong if not bad(t, n, w)]
-    assert missed == [] and false == []
-
-def test_unknown_base_is_not_confirmed():
-    for n in ("auf den Lohnanteil", "auf Materialkosten", "(netto)", "auf den Rechnungsbetrag ohne Versandkosten", "vom Gesamtbetrag abzüglich Fremdleistungen"):
-        t = f"2 % Skonto {n}\nAbzug 17,71 EUR"
-        assert hybrid.compare({"number": None, "net": Decimal("744"), "gross": Decimal("885.36"), "payable": None, "ibans": []}, fields.extract("x"), t)["terms"][2] == [(Decimal("17.71"), None, None)]
-
-def test_two_offers_with_different_bases():
-    bad = lambda t: any(v in ("open", "diff", "skonto") for v in roles((), t.split("|")).values())
-    for t in ("2 % Skonto auf den Nettobetrag|Abzug 14,88 EUR|3 % Skonto vom Rechnungsbetrag|Zahlbetrag {}", "Abzug 14,88 EUR (2 % Skonto auf den Nettobetrag)|3 % Skonto vom Rechnungsbetrag|Zahlbetrag {}"):
-        assert not bad(t.format("858,80 EUR")) and bad(t.format("863,04 EUR"))
-    t = "2 % Skonto auf den Nettobetrag: Abzug 14,88 EUR, Abzug {} EUR (3 % Skonto vom Rechnungsbetrag)"; assert not bad(t.format("26,56")) and bad(t.format("22,32"))
+            m.setattr(E, "TEXT", E.TEXT + list(more)); raw = E.cii()
+            if terms: a, b = ("<ram:SpecifiedTradeSettlementHeaderMonetarySummation>", "<ram:SpecifiedTradePaymentTerms><ram:Description>" + terms + "</ram:Description></ram:SpecifiedTradePaymentTerms>"); assert a in raw; raw = raw.replace(a, b + a)
+            f, r = rows(None, E.pdf(raw), "a.pdf"); return r["xml"]["status"], r.get("skonto") and (r["skonto"]["status"], r["skonto"]["message"])
+    x, (s, t) = note(None, "2 % Skonto", "Abzug 10,00 EUR"); assert (x, s) == ("ok", "info") and "„2 % Skonto“ „Abzug 10,00 EUR“" in t and "nicht nachgerechnet" in t and "gerechnet:" not in t
+    x, (s, t) = note("#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#BASISBETRAG=1000.00#\n#SKONTO#TAGE=30#PROZENT=0.00#\n")
+    assert (x, s) == ("ok", "info") and "2 % bei Zahlung innerhalb von 7 Tagen, 29,51 EUR von 1.475,60 EUR, zu zahlen 1.446,09 EUR" in t and "1 % bei Zahlung innerhalb von 14 Tagen, 10,00 EUR von 1.000,00 EUR, zu zahlen 1.465,60 EUR" in t and "30 Tagen" not in t and "Im PDF" not in t
+    assert note()[1] is None
