@@ -360,6 +360,11 @@ async def sitemap():
     return Response("\n".join(out + ["</urlset>"]), media_type="application/xml")
 
 
+INDEXNOW = "da280e218da10e220691e6e32f73e373"  # public by design: proves that the notification comes from this site
+@app.get(f"/{INDEXNOW}.txt", response_class=PlainTextResponse)
+async def indexnow(): return INDEXNOW
+
+
 @app.get("/llms.txt", response_class=PlainTextResponse)
 async def llms():
     return "# BelegSieb\n\n> Checks incoming invoices before they are posted or paid: arithmetic, mandatory content under section 14 of the German VAT act, IBAN changes, and XML against PDF for e-invoices. Free check without an account; EUR 29 and EUR 99 per month net.\n\n" + "\n".join(f"- [{p['title']}]({BASE}{p['path']}): {p['desc']}" for p in PAGES.values() if p.get("path") and not p.get("noindex"))

@@ -241,3 +241,5 @@ def test_checkout_limit(c, monkeypatch):
     async def ck(plan, lang, internal): return "https://checkout.stripe.com/x"
     monkeypatch.setattr(billing, "checkout", ck); go = lambda **h: c.post("/billing/checkout", data={"plan": "starter", "lang": "en", "accept": "1"}, headers={**ip(41), **h}, follow_redirects=False).status_code
     assert [go() for _ in range(21)] == [303] * 20 + [429] and go(**{"x-bs-test": main.TEST}) == 303
+
+def test_indexnow(c): assert c.get(f"/{main.INDEXNOW}.txt").text == main.INDEXNOW
