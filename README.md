@@ -1,8 +1,8 @@
-# BelegSieb
+# E-Rechnung-Kontrolle
 
 Checks incoming invoices before they are posted or paid: arithmetic, mandatory content under section 14 of the German VAT act, IBAN changes, and XML against PDF for e-invoices (ZUGFeRD, XRechnung, Peppol).
 
-Live: https://belegsieb.decisionmodels.io ([Deutsch](https://belegsieb.decisionmodels.io/de), [API](https://belegsieb.decisionmodels.io/api-docs))
+Live: https://e-rechnung-kontrolle.de ([Deutsch](https://e-rechnung-kontrolle.de/de), [API](https://e-rechnung-kontrolle.de/api-docs))
 
 - `app/engine/fields.py`, `rules.py`: deterministic extraction and arithmetic
 - `app/engine/kosit.py`: format check with the official [KoSIT validator](https://github.com/itplr-kosit/validator) 1.6.3 and its [XRechnung configuration](https://github.com/itplr-kosit/validator-configuration-xrechnung) of 2026-08-31, unmodified, both Apache-2.0, fetched in the Dockerfile

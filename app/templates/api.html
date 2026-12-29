@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% set de = lang == 'de' %}{% block main %}<section class="hero"><div class="wrap art"><h1>{{ 'API: OCR-Ergebnisse und Rechnungen gegenprüfen' if de else 'API: verify OCR results and invoices' }}</h1><p class="lead">{{ 'Eine Adresse, eine Anfrage pro Rechnung. Der Zugangsschlüssel aus Ihrem Konto gilt auch hier, jede Anfrage zählt als eine Prüfung.' if de else 'One address, one request per invoice. The access key from your account works here too, each request counts as one check.' }}</p>
 <h2>{{ 'Text mit erfassten Werten prüfen' if de else 'Check text with captured values' }}</h2><pre class="code">curl {{ base }}/api/v1/check?lang={{ lang }} \
-  -H "Authorization: Bearer $BELEGSIEB_KEY" \
+  -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "text": "INVOICE\nInvoice no: NW-20418 ...",
@@ -8,7 +8,7 @@
     "profile": {"recipient": "Huber Joinery B.V.", "known_iban": "NL91ABNA0417164300", "max_amount": 5000}
   }'</pre>
 <h2>{{ 'Datei prüfen' if de else 'Check a file' }}</h2><pre class="code">curl {{ base }}/api/v1/check?lang={{ lang }} \
-  -H "Authorization: Bearer $BELEGSIEB_KEY" \
+  -H "Authorization: Bearer $API_KEY" \
   -F file=@invoice.pdf</pre>
 <h2>{{ 'Antwort' if de else 'Response' }}</h2><pre class="code">{
   "verdict": "block",            // clean | review | block

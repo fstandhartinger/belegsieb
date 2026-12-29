@@ -38,7 +38,7 @@ def test_pages_seo(c):
         r = c.get(p["path"], headers={"accept-language": "en"}); h = r.text; assert r.status_code == 200, p["path"]
         if p.get("noindex"): continue
         t = unescape(re.search(r"<title>(.*?)</title>", h)[1]); d = unescape(re.search(r'name="description" content="(.*?)"', h)[1])
-        assert t not in titles and d not in descs and len(t) <= 70 and (len(d) <= 170 and len(d) >= 70 or "Belegsieb" in t or p["path"].strip("/").split("/")[-1] in ("impressum","imprint","datenschutz","privacy","agb","terms")), (p["path"], len(t), len(d)); titles.add(t); descs.add(d)
+        assert t not in titles and d not in descs and len(t) <= 70 and (len(d) <= 170 and len(d) >= 70 or "E-Rechnung-Kontrolle" in t or p["path"].strip("/").split("/")[-1] in ("impressum","imprint","datenschutz","privacy","agb","terms")), (p["path"], len(t), len(d)); titles.add(t); descs.add(d)
         assert h.count("<h1") == 1 and f'rel="canonical" href="http://testserver{p["path"]}"' in h, p["path"]
         for j in re.findall(r'<script type="application/ld\+json">(.*?)</script>', h, re.S): json.loads(j)
         assert "style=" not in h and not re.search(r"<script(?![^>]*(src=|ld\+json|application/json))", h), p["path"]

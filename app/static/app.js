@@ -85,11 +85,11 @@ document.querySelectorAll("[data-tool]").forEach(root => {
  async function download(kind, body, name) {
   try { const r = await fetch("/api/export/" + kind, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}); if (!r.ok) { alert((await r.json()).error.message); return false; } save(await r.blob(), name); return true; } catch { alert(t.net); return false; }
  }
- const csv = l => download("csv", {lang, rows: rows(l)}, lang === "de" ? "belegsieb-pruefliste.csv" : "belegsieb-review-list.csv");
+ const csv = l => download("csv", {lang, rows: rows(l)}, lang === "de" ? "e-rechnung-kontrolle-pruefliste.csv" : "e-rechnung-kontrolle-review-list.csv");
  async function datev() {
   const good = items.filter(i => i.r && i.r.verdict !== "block"), left = items.filter(i => i.r).length - good.length;
   if (!good.length) return alert(t.none);
-  if (await download("datev", {lang, rows: rows(good), datev: profile().datev || {}}, "EXTF_Buchungsstapel_BelegSieb.csv") && left) alert(t.skip(left));
+  if (await download("datev", {lang, rows: rows(good), datev: profile().datev || {}}, "EXTF_Buchungsstapel_ERechnungKontrolle.csv") && left) alert(t.skip(left));
  }
  async function one(it) {
   try {
@@ -143,7 +143,7 @@ document.querySelectorAll("[data-tool]").forEach(root => {
   box.addEventListener("submit", e => { e.preventDefault(); store(); load(); note(t.saved); });
   box.querySelector("[data-add]").addEventListener("click", () => { if (!multi) return note(t.one); const n = prompt(t.name); if (n && n.trim()) { store(); P.list.push({name: n.trim().slice(0, 60)}); P.active = P.list.length - 1; ls.set("bs_clients", P); load(); } });
   box.querySelector("[data-del]").addEventListener("click", () => { if (confirm(t.del)) { P.list.splice(P.active, 1); if (!P.list.length) P.list.push({name: "Standard"}); P.active = 0; ls.set("bs_clients", P); load(); } });
-  box.querySelector("[data-exp]").addEventListener("click", () => { store(); save(new Blob([JSON.stringify(P, null, 1)], {type: "application/json"}), "belegsieb-regeln.json"); });
+  box.querySelector("[data-exp]").addEventListener("click", () => { store(); save(new Blob([JSON.stringify(P, null, 1)], {type: "application/json"}), "e-rechnung-kontrolle-regeln.json"); });
   box.querySelector("[data-imp]").addEventListener("change", async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.list) || !j.list.length || !j.list.every(c => c && typeof c.name === "string")) throw 0; P = {active: 0, list: multi ? j.list : j.list.slice(0, 1)}; ls.set("bs_clients", P); load(); note(t.saved); } catch { note(t.bad); } e.target.value = ""; });
   load();
  }

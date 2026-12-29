@@ -34,7 +34,7 @@ async def checkout(plan, lang, internal=False):
     meta = {"app": "belegsieb", "plan": plan, "terms_version": TERMS, "dpa_version": TERMS, "accepted_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "internal": "1" if internal else "0"}
     d = {"mode": "subscription", "line_items[0][price]": await price(plan), "line_items[0][quantity]": "1", "locale": lang, "automatic_tax[enabled]": "true", "tax_id_collection[enabled]": "true",
          "billing_address_collection": "required", "adaptive_pricing[enabled]": "false", "success_url": BASE + "/billing/done?session_id={CHECKOUT_SESSION_ID}&lang=" + lang, "cancel_url": BASE + ("/de#preise" if lang == "de" else "/#pricing"),
-         "custom_text[submit][message]": "BelegSieb richtet sich nur an Unternehmen. Monatlich kündbar. Die USt-IdNr. ist freiwillig." if lang == "de" else "BelegSieb is for businesses only. Cancel monthly. The VAT ID is optional."}
+         "custom_text[submit][message]": "E-Rechnung-Kontrolle richtet sich nur an Unternehmen. Monatlich kündbar. Die USt-IdNr. ist freiwillig." if lang == "de" else "E-Rechnung-Kontrolle is for businesses only. Cancel monthly. The VAT ID is optional."}
     for k, v in meta.items(): d[f"metadata[{k}]"] = v; d[f"subscription_data[metadata][{k}]"] = v
     return (await call("POST", "checkout/sessions", d))["url"]
 
@@ -81,7 +81,7 @@ async def receipt(invoice):
         d = await call("GET", "invoice_payments", {"invoice": invoice, "expand[]": "data.payment.payment_intent"})
         pi = d["data"][0]["payment"]["payment_intent"]; inv = await call("GET", "invoices/" + invoice)
         ch = pi["latest_charge"]
-        await call("POST", "charges/" + ch, {"description": f"BelegSieb, Rechnung/invoice {inv['number']}. Zugang/access: {BASE}/account"})
+        await call("POST", "charges/" + ch, {"description": f"E-Rechnung-Kontrolle, Rechnung/invoice {inv['number']}. Zugang/access: {BASE}/account"})
         await call("POST", "charges/" + ch, {"receipt_email": inv["customer_email"]})
     except (StripeError, KeyError, IndexError, TypeError, httpx.HTTPError): pass
 

@@ -142,7 +142,7 @@ MSG = {"too_big": ("Die Datei ist größer als 8 MB.", "The file is larger than 
        "no_text": ("Auf dem Beleg war kein lesbarer Text. Bitte schärfer scannen (300 dpi) oder den Text einfügen.", "No readable text on the document. Please scan it more sharply (300 dpi) or paste the text."), "unreadable": ("Das Bild lässt sich nicht lesen.", "The image cannot be read."), "xml_unknown": ("Diese XML-Datei ist keine XRechnung, ZUGFeRD- oder Peppol-Rechnung.", "This XML file is not an XRechnung, ZUGFeRD or Peppol invoice."),
        "xml_broken": ("Diese XML-Datei ist beschädigt und lässt sich nicht lesen. Bitte beim Absender neu anfordern.", "This XML file is damaged and cannot be read. Please ask the sender for a new one."),
        "type": ("Dateityp nicht unterstützt. Möglich sind PDF, XML, JPG, PNG, WebP, TXT und JSON.", "Unsupported file type. PDF, XML, JPG, PNG, WebP, TXT and JSON work."), "short": ("Das ist zu wenig Text für eine Rechnung.", "That is too little text for an invoice."), "json": ("Das JSON ist ungültig.", "The JSON is invalid."),
-       "free_limit": ("Ihre 5 kostenlosen Prüfungen für heute sind verbraucht. Mit BelegSieb Starter prüfen Sie 1.000 Rechnungen im Monat für 29 € netto.", "You have used today's 5 free checks. BelegSieb Starter covers 1,000 invoices a month for €29 net."), "sample_limit": ("Genug Beispiele für heute. Laden Sie eine eigene Rechnung hoch.", "That is enough samples for today. Upload an invoice of your own."),
+       "free_limit": ("Ihre 5 kostenlosen Prüfungen für heute sind verbraucht. Mit E-Rechnung-Kontrolle Starter prüfen Sie 1.000 Rechnungen im Monat für 29 € netto.", "You have used today's 5 free checks. E-Rechnung-Kontrolle Starter covers 1,000 invoices a month for €29 net."), "sample_limit": ("Genug Beispiele für heute. Laden Sie eine eigene Rechnung hoch.", "That is enough samples for today. Upload an invoice of your own."),
        "busy": ("Gerade ist viel los. Bitte in ein paar Minuten noch einmal versuchen.", "It is busy right now. Please try again in a few minutes."), "quota": ("Das Monatskontingent ist verbraucht. Sie können im Konto den größeren Plan wählen.", "Your monthly quota is used up. You can switch to the larger plan in your account."), "auth": ("Der Zugangsschlüssel ist ungültig oder das Abo ist beendet.", "The access key is invalid or the subscription has ended."),
        "plan": ("Diese Funktion gehört zu einem bezahlten Plan.", "This feature is part of a paid plan."), "server": ("Unerwarteter Fehler. Die Prüfung wurde nicht gezählt.", "Unexpected error. The check was not counted.")}
 
@@ -260,13 +260,13 @@ async def export(kind: str, req: Request):
     lang = "de" if b.get("lang") == "de" else "en"
     if kind == "csv":
         await ev("export", "csv", is_internal(req))
-        return Response(exports.review_csv(rows, lang), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="belegsieb-pruefliste.csv"' if lang == "de" else 'attachment; filename="belegsieb-review-list.csv"'})
+        return Response(exports.review_csv(rows, lang), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="e-rechnung-kontrolle-pruefliste.csv"' if lang == "de" else 'attachment; filename="e-rechnung-kontrolle-review-list.csv"'})
     if kind == "datev":
         if not await lic(req): return err("plan", lang, 402)
         try: out = exports.datev(rows, b.get("datev") or {})
         except exports.ExportError as e: return JSONResponse({"error": {"code": "export", "message": str(e)}}, 400)
         await ev("export", "datev", is_internal(req))
-        return Response(out, media_type="text/csv; charset=windows-1252", headers={"Content-Disposition": 'attachment; filename="EXTF_Buchungsstapel_BelegSieb.csv"'})
+        return Response(out, media_type="text/csv; charset=windows-1252", headers={"Content-Disposition": 'attachment; filename="EXTF_Buchungsstapel_E-Rechnung-Kontrolle.csv"'})
     return err("json", lang, 404)
 
 
@@ -307,7 +307,7 @@ async def account(req: Request, lang: str = "de", welcome: str = ""):
 @app.post("/account/login")
 async def login(req: Request):
     f = await req.form(); lang = "de" if f.get("lang") == "de" else "en"
-    if req.headers.get("host") in OLD: return page(req, "problem", lang, 409, msg=("BelegSieb hat eine neue Adresse. Bitte melden Sie sich dort an: " if lang == "de" else "BelegSieb has a new address. Please sign in there: ") + BASE + "/account?lang=" + lang)
+    if req.headers.get("host") in OLD: return page(req, "problem", lang, 409, msg=("E-Rechnung-Kontrolle hat eine neue Adresse. Bitte melden Sie sich dort an: " if lang == "de" else "E-Rechnung-Kontrolle has a new address. Please sign in there: ") + BASE + "/account?lang=" + lang)
     if await asyncio.to_thread(store.bump, "l:" + visitor(req), day(), 15) is None: return page(req, "problem", lang, 429, msg=MSG["busy"][0 if lang == "de" else 1])
     key, email, num = str(f.get("key") or "").strip(), str(f.get("email") or "").strip(), str(f.get("invoice") or "").strip().upper()
     try:
@@ -376,7 +376,7 @@ async def indexnow(): return INDEXNOW
 
 @app.get("/llms.txt", response_class=PlainTextResponse)
 async def llms():
-    return "# BelegSieb\n\n> Checks incoming invoices before they are posted or paid: arithmetic, mandatory content under section 14 of the German VAT act, IBAN changes, and XML against PDF for e-invoices. Free check without an account; EUR 29 and EUR 99 per month net.\n\n" + "\n".join(f"- [{p['title']}]({BASE}{p['path']}): {p['desc']}" for p in PAGES.values() if p.get("path") and not p.get("noindex"))
+    return "# E-Rechnung-Kontrolle\n\n> Checks incoming invoices before they are posted or paid: arithmetic, mandatory content under section 14 of the German VAT act, IBAN changes, and XML against PDF for e-invoices. Free check without an account; EUR 29 and EUR 99 per month net.\n\n" + "\n".join(f"- [{p['title']}]({BASE}{p['path']}): {p['desc']}" for p in PAGES.values() if p.get("path") and not p.get("noindex"))
 
 
 @app.get("/favicon.ico")
