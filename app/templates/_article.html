@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% import "_tool.html" as x %}
 {% block head %}<script type="application/ld+json">{{ {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"BelegSieb","item":base ~ t.home},{"@type":"ListItem","position":2,"name":p.title,"item":base ~ path}]}|tojson }}</script>{% block ld %}{% endblock %}{% endblock %}
 {% block main %}<article><section class="hero"><div class="wrap">{% block top %}{% endblock %}</div></section><section class="alt"><div class="wrap"><div class="art">{% block body %}{% endblock %}</div></div></section>
-<section><div class="wrap"><h2>{{ 'Mehr als 5 Rechnungen am Tag?' if lang == 'de' else 'More than 5 invoices a day?' }}</h2>{{ x.pricing(t, lang, home='') }}</div></section></article>{% endblock %}
+<section id="{{ 'preise' if lang == 'de' else 'pricing' }}"><div class="wrap"><h2>{{ 'Mehr als 5 Rechnungen am Tag?' if lang == 'de' else 'More than 5 invoices a day?' }}</h2>{{ x.pricing(t, lang, home='') }}</div></section></article>{% endblock %}
 {% block script %}<script src="/static/app.js?v={{ v }}" defer></script>{% endblock %}
