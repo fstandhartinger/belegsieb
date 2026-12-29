@@ -121,9 +121,10 @@ def register(name, p):
     async def view(req: Request):
         if req.query_params.get("internal") == "1":
             r = RedirectResponse(req.url.path, 302); r.set_cookie("bs_internal", "1", max_age=31536000, httponly=True, secure=BASE.startswith("https"), samesite="lax"); return r
-        if name == "home_en" and "bs_key" not in req.cookies and not req.query_params:
-            if re.match(r"\s*de\b", req.headers.get("accept-language", ""), re.I) and not (req.headers.get("referer") or "").startswith(BASE):
-                return RedirectResponse("/de", 302, headers={"Vary": "Accept-Language, Referer", "Cache-Control": "private, no-store"})
+        if name == "home_en" and req.query_params.get("lang") != "en":
+            if re.search(r"(?:^|,)\s*de\b", req.headers.get("accept-language", ""), re.I) and not (req.headers.get("referer") or "").startswith(BASE):
+                q = ("?" + req.url.query) if req.url.query else ""
+                return RedirectResponse("/de" + q, 302, headers={"Vary": "Accept-Language, Referer", "Cache-Control": "private, no-store"})
         if not BOT.search(req.headers.get("user-agent", "bot")) and req.method == "GET": 
             asyncio.create_task(ev("view", p["path"], is_internal(req)))
             e = ENGINE.match(req.headers.get("referer", ""))
