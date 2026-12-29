@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% set de = lang == 'de' %}{% block main %}<section><div class="wrap narrow">
+{% extends "base.html" %}{% set de = lang == 'de' %}{% block main %}<section><div class="wrap narrow"{% if pconv %} data-purchase-value="{{ pconv.value }}" data-purchase-tx="{{ pconv.tx }}"{% endif %}>
 {% if L %}
 <h1>{{ ('Willkommen. Ihr Zugang ist aktiv.' if de else 'Welcome. Your access is active.') if welcome else ('Ihr Konto' if de else 'Your account') }}</h1>
 <p class="lead">{{ 'Plan' if de else 'Plan' }} {{ 'Starter' if L.plan == 'starter' else ('Kanzlei' if de else 'Bureau') }} · {{ L.used|n(lang) }} {{ 'von' if de else 'of' }} {{ L.limit|n(lang) }} {{ 'Prüfungen genutzt, neuer Zeitraum ab' if de else 'checks used, next period from' }} {{ end }}</p>

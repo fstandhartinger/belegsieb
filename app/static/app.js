@@ -20,6 +20,44 @@ const save = (blob, name) => { const a = h("a", {href: URL.createObjectURL(blob)
 const nrm = s => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const ls = {get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }};
 
+// ---- optional opt-in Google Ads conversion measurement (TDDDG § 25 Abs. 1 / DSGVO Art. 6 Abs. 1 lit. a)
+const gads = {id: document.body.dataset.gadsId || "", check: document.body.dataset.gadsCheck || "", purchase: document.body.dataset.gadsPurchase || "", loaded: false, pending: []};
+function gadsLoad() {
+ if (!gads.id || gads.loaded) return;
+ gads.loaded = true;
+ window.dataLayer = window.dataLayer || [];
+ window.gtag = function() { window.dataLayer.push(arguments); };
+ window.gtag("consent", "default", {ad_storage: "granted", ad_user_data: "granted", ad_personalization: "denied", analytics_storage: "denied"});
+ window.gtag("js", new Date());
+ window.gtag("config", gads.id, {allow_google_signals: false, allow_ad_personalization_signals: false});
+ const s = document.createElement("script"); s.async = true; s.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(gads.id); document.head.append(s);
+ while (gads.pending.length) { const ev = gads.pending.shift(); window.gtag("event", "conversion", ev); }
+}
+function gadsEvent(label, extra) {
+ if (!gads.id || !label) return;
+ let c = null; try { c = localStorage.getItem("erk_ads_consent"); } catch {}
+ if (c !== "granted") return;
+ const p = Object.assign({send_to: gads.id + "/" + label}, extra || {});
+ if (!gads.loaded) { gads.pending.push(p); gadsLoad(); } else if (window.gtag) window.gtag("event", "conversion", p);
+}
+(() => {
+ if (!gads.id) return;
+ const bar = document.getElementById("erk-consent");
+ let c = null; try { c = localStorage.getItem("erk_ads_consent"); } catch {}
+ if (c === "granted") gadsLoad();
+ else if (c !== "denied" && bar) bar.hidden = false;
+ document.querySelectorAll("[data-consent]").forEach(b => b.addEventListener("click", () => {
+  const v = b.dataset.consent;
+  try { localStorage.setItem("erk_ads_consent", v); } catch {}
+  if (bar) bar.hidden = true;
+  if (v === "granted") gadsLoad();
+  else if (window.gtag) window.gtag("consent", "update", {ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied", analytics_storage: "denied"});
+ }));
+ document.querySelectorAll("[data-consent-open]").forEach(b => b.addEventListener("click", () => { if (bar) bar.hidden = false; }));
+ const pe = document.querySelector("[data-purchase-value]");
+ if (pe && gads.purchase) gadsEvent(gads.purchase, {value: Number(pe.dataset.purchaseValue), currency: "EUR", transaction_id: pe.dataset.purchaseTx || ""});
+})();
+
 document.querySelectorAll("[data-tool]").forEach(root => {
  const lang = root.dataset.lang, t = T[lang], ws = !!root.dataset.workspace, out = root.querySelector("[data-out]"), form = root.querySelector("form"), file = root.querySelector("[data-file]"), drop = root.querySelector("[data-drop]"), text = root.querySelector("[data-text]"), known = root.querySelector("[data-known]"), capt = root.querySelector("[data-captured]");
  let items = [], cur = null, busy = false;
@@ -102,7 +140,7 @@ document.querySelectorAll("[data-tool]").forEach(root => {
     if (it.captured) f.append("captured", it.captured);
     res = await fetch(q, {method: "POST", body: f});
    }
-   const d = await res.json(); if (!res.ok) { it.error = d.error.message; it.code = d.error.code; } else { it.r = d; if (!d.sample) await duplicate(d); }
+   const d = await res.json(); if (!res.ok) { it.error = d.error.message; it.code = d.error.code; } else { it.r = d; if (!d.sample) { await duplicate(d); gadsEvent(gads.check); } }
   } catch { it.error = t.net; }
  }
  async function start(list) {

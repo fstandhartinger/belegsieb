@@ -15,11 +15,12 @@ from .engine import check as engine, docs, kosit, semantic
 HERE = Path(__file__).parent
 BASE = os.environ.get("BASE_URL", "http://localhost:8000")
 OLD = {h for h in os.environ.get("OLD_HOSTS", "").split(",") if h}  # earlier addresses: pages move to BASE, API calls and forms keep working there
+GADS = {"id": os.environ.get("GOOGLE_ADS_ID", "").strip(), "check": os.environ.get("GOOGLE_ADS_CHECK_LABEL", "").strip(), "purchase": os.environ.get("GOOGLE_ADS_PURCHASE_LABEL", "").strip()}
 SECRET = os.environ.get("LICENCE_SECRET") or secrets.token_hex(32)
 os.environ.setdefault("LICENCE_SECRET", SECRET)
 STATS = os.environ.get("STATS_TOKEN", "")
 FREE_PER_DAY, SAMPLE_PER_DAY, FREE_GLOBAL = 5, 40, 3000
-VER = hashlib.sha256(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js"))).hexdigest()[:10]
+VER = hashlib.sha256(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js", "og-de.png", "og-en.png"))).hexdigest()[:10]
 MAX_BODY = 12 * 1024 * 1024
 MultiPartParser.spool_max_size = MAX_BODY + 1024 * 1024  # uploads never roll over to a temporary file on disk
 BOT = re.compile(r"bot|crawl|spider|slurp|preview|headless|curl|wget|python|monitor|uptime|scan|facebookexternal|lighthouse", re.I)
@@ -97,7 +98,8 @@ async def guard(req: Request, call_next):
     h["X-Content-Type-Options"], h["Referrer-Policy"], h["X-Frame-Options"] = "nosniff", "strict-origin-when-cross-origin", "DENY"
     h["Strict-Transport-Security"] = "max-age=31536000"
     h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    h["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; base-uri 'none'; frame-ancestors 'none'; manifest-src 'self'"
+    g = " https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://www.google.de" if GADS["id"] else ""
+    h["Content-Security-Policy"] = f"default-src 'none'; script-src 'self'{g}; style-src 'self'; img-src 'self' data:{g}; connect-src 'self'{g}; font-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; base-uri 'none'; frame-ancestors 'none'; manifest-src 'self'"
     if req.url.path.startswith("/static/"): h["Cache-Control"] = "public, max-age=31536000, immutable" if req.query_params.get("v") else "public, max-age=3600"
     elif "cache-control" not in h: h["Cache-Control"] = "no-store" if req.url.path.startswith(("/api", "/billing", "/account", "/app", "/de/app")) else "public, max-age=300"
     return r
@@ -105,7 +107,7 @@ async def guard(req: Request, call_next):
 
 def page(req, name, lang, status=200, **kw):
     p = PAGES.get(name, {})
-    ctx = {"t": UI[lang], "lang": lang, "p": p, "name": name, "base": BASE, "v": VER, "path": p.get("path", req.url.path), "alts": p.get("alts", {}), "samples": [{"id": k, "name": s["name"], "hint": s["hint"], "bad": s["bad"]} for k, s in SAMPLES[lang].items() if s.get("set") == p.get("samples")],
+    ctx = {"t": UI[lang], "lang": lang, "p": p, "name": name, "base": BASE, "v": VER, "gads": GADS, "path": p.get("path", req.url.path), "alts": p.get("alts", {}), "samples": [{"id": k, "name": s["name"], "hint": s["hint"], "bad": s["bad"]} for k, s in SAMPLES[lang].items() if s.get("set") == p.get("samples")],
            "noindex": p.get("noindex", False), "other_url": p.get("alts", {}).get(UI[lang]["other"][1]) or (UI["en" if lang == "de" else "de"]["app"] if name == "app" else "/account?lang=" + UI[lang]["other"][1] if name == "account" else UI["en" if lang == "de" else "de"]["home"]), "year": datetime.now().year, "free": FREE_PER_DAY, **kw}
     return tpl.TemplateResponse(req, p.get("template", name + ".html"), ctx, status_code=status)
 
@@ -126,6 +128,8 @@ def register(name, p):
             asyncio.create_task(ev("view", p["path"], is_internal(req)))
             e = ENGINE.match(req.headers.get("referer", ""))
             if e: asyncio.create_task(ev("search", e[1].lower() + " " + p["path"], is_internal(req)))
+            utm = re.sub(r"[^a-zA-Z0-9_-]", "", req.query_params.get("utm_campaign", ""))[:40]
+            if utm: asyncio.create_task(ev("utm", utm + " " + p["path"], is_internal(req)))
         r = page(req, name, p["lang"])
         if name == "home_en": r.headers["Vary"] = "Accept-Language, Referer"; r.headers["Cache-Control"] = "private, max-age=0"
         return r
@@ -295,13 +299,17 @@ async def done(req: Request, session_id: str = "", lang: str = "de"):
     except (billing.StripeError, httpx.HTTPError): r = None
     if not r: return page(req, "problem", lang, 400, msg=UI[lang]["session_bad"])
     if r[2]: await ev("paid", r[1], r[3])
-    return signed_in("/account?welcome=1&lang=" + lang, r[0])
+    q = f"/account?welcome=1&lang={lang}"
+    if r[2] and not r[3]:
+        q += f"&pv={billing.PLANS[r[1]]['price']}&ptx={hashlib.sha256(session_id.encode()).hexdigest()[:16]}"
+    return signed_in(q, r[0])
 
 
 @app.get("/account")
-async def account(req: Request, lang: str = "de", welcome: str = ""):
+async def account(req: Request, lang: str = "de", welcome: str = "", pv: str = "", ptx: str = ""):
     lang = "de" if lang == "de" else "en"; L = await lic(req)
-    return page(req, "account", lang, L=L, key=req.cookies.get("bs_key") if L else None, welcome=welcome == "1" and L, end=datetime.fromtimestamp(L["end"], timezone.utc).strftime("%d.%m.%Y" if lang == "de" else "%d %b %Y") if L else None, failed=None)
+    pconv = {"value": pv, "tx": re.sub(r"[^a-f0-9]", "", ptx)[:16]} if (welcome == "1" and L and pv in ("29", "99") and ptx) else None
+    return page(req, "account", lang, L=L, key=req.cookies.get("bs_key") if L else None, welcome=welcome == "1" and L, pconv=pconv, end=datetime.fromtimestamp(L["end"], timezone.utc).strftime("%d.%m.%Y" if lang == "de" else "%d %b %Y") if L else None, failed=None)
 
 
 @app.post("/account/login")
