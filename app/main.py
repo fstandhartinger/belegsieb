@@ -98,7 +98,7 @@ async def guard(req: Request, call_next):
     h["X-Content-Type-Options"], h["Referrer-Policy"], h["X-Frame-Options"] = "nosniff", "strict-origin-when-cross-origin", "DENY"
     h["Strict-Transport-Security"] = "max-age=31536000"
     h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    g = " https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://www.google.de" if GADS["id"] else ""
+    g = " https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.google.com https://www.google.de" if GADS["id"] else ""
     h["Content-Security-Policy"] = f"default-src 'none'; script-src 'self'{g}; style-src 'self'; img-src 'self' data:{g}; connect-src 'self'{g}; font-src 'self'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; base-uri 'none'; frame-ancestors 'none'; manifest-src 'self'"
     if req.url.path.startswith("/static/"): h["Cache-Control"] = "public, max-age=31536000, immutable" if req.query_params.get("v") else "public, max-age=3600"
     elif "cache-control" not in h: h["Cache-Control"] = "no-store" if req.url.path.startswith(("/api", "/billing", "/account", "/app", "/de/app")) else "public, max-age=300"
