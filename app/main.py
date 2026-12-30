@@ -25,6 +25,7 @@ MAX_BODY = 12 * 1024 * 1024
 MultiPartParser.spool_max_size = MAX_BODY + 1024 * 1024  # uploads never roll over to a temporary file on disk
 BOT = re.compile(r"bot|crawl|spider|slurp|preview|headless|curl|wget|python|monitor|uptime|scan|facebookexternal|lighthouse", re.I)
 ENGINE = re.compile(r"https?://(?:[\w-]+\.)*(google|bing|duckduckgo|ecosia|startpage|qwant|yahoo)\.[a-z.]{2,6}(?:/|$)", re.I)  # which search engine a visit came from, counted without any identifier
+SOCIAL_X = re.compile(r"https?://(?:[\w-]+\.)*(?:t\.co|x\.com|twitter\.com)(?:/|$)", re.I)  # visits from X / t.co, counted as plain daily totals without identifiers
 _checks = asyncio.Semaphore(8)
 
 
@@ -129,6 +130,9 @@ def register(name, p):
             asyncio.create_task(ev("view", p["path"], is_internal(req)))
             e = ENGINE.match(req.headers.get("referer", ""))
             if e: asyncio.create_task(ev("search", e[1].lower() + " " + p["path"], is_internal(req)))
+            if req.query_params.get("twclid"): asyncio.create_task(ev("ref", "x_ad " + p["path"], is_internal(req)))
+            elif SOCIAL_X.match(req.headers.get("referer", "")) or req.query_params.get("utm_source", "").lower() in ("x", "twitter"):
+                asyncio.create_task(ev("ref", "x " + p["path"], is_internal(req)))
             utm = re.sub(r"[^a-zA-Z0-9_-]", "", req.query_params.get("utm_campaign", ""))[:40]
             if utm: asyncio.create_task(ev("utm", utm + " " + p["path"], is_internal(req)))
         r = page(req, name, p["lang"])

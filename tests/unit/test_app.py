@@ -260,3 +260,12 @@ def test_erechnung_page(c):
     assert got["xr-ok"]["verdict"] == "clean" and k["xr-konto"]["iban_known"] == "fail" and k["xr-konto"]["format"] == "ok" and k["zf-iban"]["xml"] == "fail" and k["xr-format"]["format"] == "warn" and all(r["view"] for r in got.values()), k
     time.sleep(.2); rows = c.get("/stats", headers={"authorization": "Bearer stat"}).json()["rows"]
     assert any(r["event"] == "search" and r["detail"] == "google /de/xrechnung-zugferd-validator" for r in rows)
+
+def test_x_referral_stats(c):
+    assert c.get("/", headers={"referer": "https://t.co/abc123", "user-agent": "Mozilla/5.0"}).status_code == 200
+    assert c.get("/de?twclid=999", headers={"referer": "https://t.co/abc123", "user-agent": "Mozilla/5.0"}).status_code == 200
+    r = c.get("/", headers={"accept-language": "de-DE,de;q=0.9", "referer": "https://t.co/abc123", "user-agent": "Mozilla/5.0"}, follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/de"
+    time.sleep(.2); rows = c.get("/stats", headers={"authorization": "Bearer stat"}).json()["rows"]
+    assert any(r["event"] == "ref" and r["detail"] == "x /" for r in rows)
+    assert any(r["event"] == "ref" and r["detail"] == "x_ad /de" for r in rows)
